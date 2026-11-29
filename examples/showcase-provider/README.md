@@ -45,6 +45,22 @@ consent with reCAPTCHA**.
    relative imports — no monorepo resolution needed.
 4. Set `RECAPTCHA_*` env vars and point the caller's provider URL here.
 
+## Host on a separate Vercel account/domain
+
+The caller and provider are independent folders — deploy them to **different
+Vercel accounts/domains**:
+
+```bash
+node scripts/retarget-showcase.mjs \
+  --caller-domain caller.mydomain.dev \
+  --provider-domain agent.mydomain.dev
+vercel --cwd examples/showcase-provider  # account B (serverless)
+vercel --cwd examples/showcase-caller    # account A (static)
+```
+
+Set `RECAPTCHA_SITE_KEY` / `RECAPTCHA_SECRET_KEY` in the provider project's
+environment.
+
 ## Feature tests
 
 ```bash

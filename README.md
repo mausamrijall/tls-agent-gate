@@ -53,10 +53,19 @@ vercel --cwd examples/showcase-provider   # serverless provider API + landing
 ```
 
 Replace the placeholder domains in each `public/.well-known/agent-identity.json`
-with the real deployed domains (and regenerate the demo keys via
-`tls-agent-gate keygen --domain <domain>` — the shipped `dev-key.json` is a
-showcase-only private key). Then set the caller's provider URL to the provider
-domain.
+with the real deployed domains using the retarget helper (it rewrites both
+folders, including the caller's provider-URL default and the provider handler's
+`ENTRY`/merchant label):
+
+```bash
+node scripts/retarget-showcase.mjs --caller-domain caller.mydomain.dev --provider-domain agent.mydomain.dev
+```
+
+Then deploy each folder to its own Vercel account/domain
+(`vercel --cwd examples/showcase-caller` / `vercel --cwd examples/showcase-provider`),
+set `RECAPTCHA_SITE_KEY`/`SECRET_KEY` on the provider, and (optionally)
+regenerate the demo keys via `tls-agent-gate keygen --domain <domain>` — the
+shipped `dev-key.json` is a showcase-only private key.
 
 ## Quick start
 

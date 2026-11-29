@@ -38,3 +38,21 @@ interactive human-consent delegation.
 ```bash
 npm start   # http://localhost:4273
 ```
+
+## Host on a separate Vercel account/domain
+
+The caller and provider are independent folders — deploy them to **different
+Vercel accounts/domains**:
+
+```bash
+node scripts/retarget-showcase.mjs \
+  --caller-domain caller.mydomain.dev \
+  --provider-domain agent.mydomain.dev
+vercel --cwd examples/showcase-caller    # account A (static)
+vercel --cwd examples/showcase-provider  # account B (serverless)
+```
+
+The retarget script rewrites the placeholder domains across both folders
+(identity/manifest JSON, caller provider-URL default, provider handler
+`ENTRY`/merchant label). Then set `RECAPTCHA_SITE_KEY`/`SECRET_KEY` on the
+provider, and the caller will target the provider domain automatically.
