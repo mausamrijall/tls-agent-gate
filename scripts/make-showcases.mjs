@@ -586,6 +586,7 @@ refresh(); setInterval(refresh, 3000);
 </body></html>
 `);
 
+writeFileSync(join(PROVIDER_DIR, 'vercel.json'), JSON.stringify({ version: 2, rewrites: [{ source: '/consent', destination: '/consent.html' }] }, null, 2) + '\n');
 writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Authorize Agent — Merchant Consent</title>
