@@ -54,7 +54,9 @@ async function handle(req, context) {
       tier2RateLimit: { perMinute: 60 },
       consentChallengeIssuer: (info) => {
         const challenge_id = randomHexNonce(16);
-        const url = new URL('/consent', ENTRY);
+        // Same-origin as the request, so consent works on whichever domain the
+        // caller actually reached (custom domain or .vercel.app alias).
+        const url = new URL('/consent', origin);
         url.searchParams.set('challenge_id', challenge_id);
         url.searchParams.set('capability', info.capability);
         url.searchParams.set('agent_id', info.agentId);
