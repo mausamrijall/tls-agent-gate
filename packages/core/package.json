@@ -37,5 +37,16 @@
   ],
   "engines": {
     "node": ">=22.6.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mausamrijall/tls-agent-gate.git"
+  },
+  "homepage": "https://github.com/mausamrijall/tls-agent-gate",
+  "bugs": {
+    "url": "https://github.com/mausamrijall/tls-agent-gate/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

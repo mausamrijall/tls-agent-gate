@@ -69,6 +69,37 @@ test('createReactAgent calls Tier 2 capability and stores to Supabase', async ()
   }
 });
 
+test('custom store callback takes precedence and receives record', async () => {
+  const pair = await generateKeyPair('Ed25519');
+  const captured: Array<Record<string, unknown>> = [];
+  const realFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (url: any) => {
+    const u = String(url);
+    if (u.includes('/api/agent/quote')) {
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json', 'x-verified-tier': 'tier2' } });
+    }
+    return realFetch(url);
+  };
+  try {
+    const agent = await createReactAgent({
+      manifest: makeManifest(),
+      privateKeyJwk: pair.privateKeyJwk,
+      identity: { mode: 'tier2' },
+      providerBaseUrl: 'https://provider.example',
+      store: async (record) => {
+        captured.push(record);
+        return true;
+      },
+    });
+    await agent.callCapability('quote', { topic: 'x' });
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0]!.capability, 'quote');
+    assert.equal(captured[0]!.tier, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('callCapability with store:false skips database write', async () => {
   const pair = await generateKeyPair('Ed25519');
   let dbHits = 0;

@@ -36,8 +36,13 @@ export interface ReactAgentOptions {
   providerBaseUrl: string;
   /** Optional auto-logging to Supabase/PostgREST. */
   supabase?: { url: string; anonKey: string; table?: string };
-  /** Default store flag for callCapability (default true when supabase set). */
-  store?: boolean;
+  /**
+   * Fully configurable store hook. When provided it takes precedence over
+   * `supabase` for persistence decisions.
+   */
+  store?: (record: Record<string, unknown>) => Promise<boolean> | boolean;
+  /** Default store flag for callCapability (default true when a store exists). */
+  storeByDefault?: boolean;
 }
 
 export interface CapabilityCallResult {
@@ -176,23 +181,21 @@ export async function createReactAgent(options: ReactAgentOptions): Promise<Reac
 
   async function callCapability(capability: string, args: Record<string, unknown>, opts?: { store?: boolean }): Promise<CapabilityCallResult> {
     const result = await signAndCall(capability, args);
-    const shouldStore = opts?.store ?? options.store ?? !!options.supabase;
-    if (shouldStore && options.supabase && result.ok) {
-      const tier = result.verifiedTier === 'tier2' || result.verifiedTier === 'tier2-delegated' ? 2 : 1;
-      await storeToolCallSupa(
-        {
-          callerDomain: result.verifiedAgent ?? identityHeader,
-          identity: identityHeader,
-          capability,
-          kid: keyId,
-          authMethod: 'signature',
-          tier,
-          delegated: result.verifiedTier === 'tier2-delegated',
-          decision: 'allowed',
-          executed: true,
-        },
-        options.supabase,
-      );
+    const shouldStore = opts?.store ?? options.storeByDefault ?? !!(options.supabase || options.store);
+    if (shouldStore && result.ok) {
+      const record = {
+        callerDomain: result.verifiedAgent ?? identityHeader,
+        identity: identityHeader,
+        capability,
+        kid: keyId,
+        authMethod: 'signature',
+        tier: result.verifiedTier === 'tier2' || result.verifiedTier === 'tier2-delegated' ? 2 : 1,
+        delegated: result.verifiedTier === 'tier2-delegated',
+        decision: 'allowed',
+        executed: true,
+      };
+      if (options.store) await options.store(record);
+      else if (options.supabase) await storeToolCallSupa(record, options.supabase);
     }
     return result;
   }
