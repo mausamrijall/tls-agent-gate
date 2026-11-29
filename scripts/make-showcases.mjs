@@ -678,7 +678,7 @@ writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
  <button id="approve">Approve &amp; Authorize Agent</button>
  <p class="muted" id="note" style="margin-top:10px">The caller will be notified automatically on approval (or you can close this window).</p>
 </div></div>
-<script src="https://www.google.com/recaptcha/api.js?render=explicit&onload=_rcOnLoad" async defer></script>
+<script src="https://www.google.com/recaptcha/api.js?render=explicit" async defer></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -691,18 +691,30 @@ let recaptchaToken = null;
 $('timer').textContent = countdown + 's';
 setInterval(() => { countdown--; if (countdown <= 0) { $('timer').textContent = 'expired'; $('approve').disabled = true; } else $('timer').textContent = countdown + 's'; }, 1000);
 
-window._rcOnLoad = () => {
-  if (siteKey && typeof window.grecaptcha !== 'undefined') {
-    window.grecaptcha.render('recaptcha', {
-      sitekey: siteKey,
-      size: 'normal',
-      callback: (token) => { recaptchaToken = token; },
-      'expired-callback': () => { recaptchaToken = null; },
-    });
-  } else {
-    $('note').textContent = 'reCAPTCHA not configured — dev mode.';
+async function ensureRecaptcha() {
+  for (let i = 0; i < 50; i++) {
+    if (typeof window.grecaptcha !== 'undefined' && typeof window.grecaptcha.render === 'function') return window.grecaptcha;
+    await new Promise((r) => setTimeout(r, 100));
   }
-};
+  return null;
+}
+(async function initCaptcha() {
+  if (!siteKey) {
+    $('note').textContent = 'reCAPTCHA not configured — dev mode.';
+    return;
+  }
+  const api = await ensureRecaptcha();
+  if (!api) {
+    $('note').textContent = 'reCAPTCHA failed to load.';
+    return;
+  }
+  api.render('recaptcha', {
+    sitekey: siteKey,
+    size: 'normal',
+    callback: (token) => { recaptchaToken = token; },
+    'expired-callback': () => { recaptchaToken = null; },
+  });
+})();
 
 async function load() {
   const res = await fetch('/api/consent/info?challenge_id=' + encodeURIComponent(challengeId));
