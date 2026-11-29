@@ -49,6 +49,12 @@ export interface VerificationResult {
     usedLocalAllowlist: boolean;
     /** How this request was authenticated. */
     authMethod?: 'signature' | 'capability-token' | 'unsigned';
+    /** Identity tier: 1 = domain-anchored (https), 2 = domainless did:key. */
+    tier?: 1 | 2;
+    /** True when a Tier 2 request was authorized by a human-consent delegation. */
+    delegated?: boolean;
+    /** The did:key identity (Tier 2 only). */
+    didKey?: string;
 }
 /** Store used to reject replayed nonces (single-use). */
 export interface NonceStore {
@@ -116,6 +122,36 @@ export interface VerifyOptions {
     requiredCapability?: string;
     /** Clock skew tolerance for token expiration (seconds, default 30). */
     capabilityTokenSkewSeconds?: number;
+    /**
+     * Tier 2 (did:key) protected capabilities that require human consent via a
+     * delegation token (e.g. "checkout"). Read-only capabilities are allowed
+     * immediately for Tier 2 agents.
+     */
+    tier2ProtectedCapabilities?: string[];
+    /** Provider secret used to verify X-Agent-Delegation tokens. */
+    delegationSecret?: string;
+    /** Store for single-use delegation nonces (defaults to nonceStore). */
+    delegationNonceStore?: NonceStore;
+    /** Base URL used to build merchant-hosted consent_url links. */
+    consentBaseUrl?: string;
+    /**
+     * Issue a consent challenge when a Tier 2 action requires human approval.
+     * Defaults to a built-in issuer producing { challenge_id, consent_url,
+     * expires_in: 180 }.
+     */
+    consentChallengeIssuer?: (info: {
+        capability: string;
+        agentId: string;
+        payloadSha256: string;
+    }) => {
+        challenge_id: string;
+        consent_url: string;
+        expires_in: number;
+    };
+    /** Optional per-public-key request limit (e.g. { perMinute: 30 }). */
+    tier2RateLimit?: {
+        perMinute: number;
+    };
     /** Nonce store for anti-replay. Defaults to a MemoryNonceStore. */
     nonceStore?: NonceStore;
     /** Fetch cache for identity/manifest documents. Defaults to MemoryFetchCache. */
@@ -158,6 +194,11 @@ export declare const VerificationErrorCode: {
     readonly TokenExpired: "ERR_TOKEN_EXPIRED";
     readonly TokenScopeDenied: "ERR_TOKEN_SCOPE_DENIED";
     readonly TokenReplayed: "ERR_TOKEN_REPLAYED";
+    readonly ConsentRequired: "CONSENT_REQUIRED";
+    readonly DelegationInvalid: "ERR_DELEGATION_INVALID";
+    readonly DelegationExpired: "ERR_DELEGATION_EXPIRED";
+    readonly DelegationReplayed: "ERR_DELEGATION_REPLAYED";
+    readonly RateLimited: "ERR_RATE_LIMITED";
 };
 export type VerificationErrorCodeType = (typeof VerificationErrorCode)[keyof typeof VerificationErrorCode];
 /** Error thrown by `verifyAgentRequest` on failure. */

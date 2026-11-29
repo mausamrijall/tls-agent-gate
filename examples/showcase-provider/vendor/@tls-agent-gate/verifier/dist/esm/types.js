@@ -25,6 +25,11 @@ export const VerificationErrorCode = {
     TokenExpired: 'ERR_TOKEN_EXPIRED',
     TokenScopeDenied: 'ERR_TOKEN_SCOPE_DENIED',
     TokenReplayed: 'ERR_TOKEN_REPLAYED',
+    ConsentRequired: 'CONSENT_REQUIRED',
+    DelegationInvalid: 'ERR_DELEGATION_INVALID',
+    DelegationExpired: 'ERR_DELEGATION_EXPIRED',
+    DelegationReplayed: 'ERR_DELEGATION_REPLAYED',
+    RateLimited: 'ERR_RATE_LIMITED',
 };
 /** Error thrown by `verifyAgentRequest` on failure. */
 export class VerificationError extends Error {

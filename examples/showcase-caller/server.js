@@ -8,7 +8,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const path = url.pathname === '/' ? '/index.html' : url.pathname;
   try {
-    const body = await readFile(join(PUBLIC, path === '/runtime.js' ? 'runtime.js' : path));
+    const body = await readFile(join(PUBLIC, path));
     const ext = path.slice(path.lastIndexOf('.'));
     res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' });
     res.end(body);

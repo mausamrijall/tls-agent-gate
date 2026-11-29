@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Authorize Agent — Merchant Consent</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; script-src 'self'">
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
+ .wrap{max-width:480px;margin:40px auto;padding:0 20px}
+ .card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:22px}
+ h1{font-size:18px;margin:0 0 4px}
+ .row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:14px}
+ .row dt{color:#64748b}
+ .row dd{margin:0;font-weight:600}
+ .timer{color:#b45309;font-weight:600}
+ button{width:100%;background:#0b6e4f;color:#fff;border:0;border-radius:8px;padding:12px;font-size:15px;cursor:pointer;margin-top:18px}
+ button:disabled{opacity:.5}
+</style></head><body>
+<div class="wrap"><div class="card">
+ <h1>Authorize Agent</h1>
+ <p class="muted">A personal agent is requesting a merchant action on your behalf.</p>
+ <dl>
+  <div class="row"><dt>Merchant</dt><dd id="merchant">…</dd></div>
+  <div class="row"><dt>Action</dt><dd id="capability">…</dd></div>
+  <div class="row"><dt>Summary</dt><dd id="summary">…</dd></div>
+  <div class="row"><dt>Requesting agent</dt><dd id="agent">…</dd></div>
+  <div class="row"><dt>Decision expires in</dt><dd class="timer" id="timer">180s</dd></div>
+ </dl>
+ <button id="approve">Approve &amp; Authorize Agent</button>
+</div></div>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const challengeId = params.get('challenge_id') ?? '';
+const expiresIn = 180;
+let countdown = expiresIn;
+let approved = false;
+$('timer').textContent = countdown + 's';
+setInterval(() => { countdown--; if (countdown <= 0) { $('timer').textContent = 'expired'; $('approve').disabled = true; } else $('timer').textContent = countdown + 's'; }, 1000);
+async function load() {
+  const res = await fetch('/api/consent/info?challenge_id=' + encodeURIComponent(challengeId));
+  const info = await res.json();
+  $('merchant').textContent = info.merchant ?? '—';
+  $('capability').textContent = info.capability ?? '—';
+  $('summary').textContent = info.summary ?? '—';
+  $('agent').textContent = info.agent_id ? info.agent_id.slice(0, 24) + '…' : '—';
+}
+$('approve').addEventListener('click', async () => {
+  if (approved) return;
+  approved = true;
+  $('approve').disabled = true;
+  const res = await fetch('/api/consent/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ challenge_id: challengeId }) });
+  const data = await res.json();
+  if (!data.delegation_token) { $('approve').textContent = 'Failed'; return; }
+  const targetOrigin = new URLSearchParams(location.search).get('origin') || location.origin;
+  // Notify the opener (caller page).
+  if (window.opener) {
+    window.opener.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
+  } else {
+    // Embedded iframe: bubble to the parent via window.parent.
+    window.parent.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
+  }
+  $('approve').textContent = 'Delegated ✓ — you can close this window.';
+});
+load();
+</script>
+</body></html>

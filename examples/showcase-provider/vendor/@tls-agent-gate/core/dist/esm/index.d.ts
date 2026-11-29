@@ -20,6 +20,8 @@ export * from './headers.ts';
 export * from './hostPolicy.ts';
 export * from './capabilityToken.ts';
 export * from './challenge.ts';
+export * from './didkey.ts';
+export * from './delegation.ts';
 export * from './validate/miniSchema.ts';
 export * from './validate/identity.ts';
 export * from './validate/manifest.ts';

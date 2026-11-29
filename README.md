@@ -39,8 +39,8 @@ Profile 0.2** model.
 | `packages/cli` | `tls-agent-gate` CLI: `keygen`, `validate`, `probe`. |
 | `examples/site-a-provider` | **Passive capability provider** — holds no autonomous agent loop; publishes its identity/manifest and exposes protected capability endpoints behind the verifier (unsigned/untrusted callers get `401/403`). |
 | `examples/site-b-requester` | **Active agent requester** — initiates every capability request with signed `X-Agent-*` headers, gets verified by Site A, and completes the capability flow. |
-| `examples/showcase-caller` | **Vercel-ready showcase** (caller landing): configurable agent, dummy ` search`/`quote`/`summarize` calls signed via the bounded SDK, local tool-call history. Static; deploy `public/`. |
-| `examples/showcase-provider` | **Vercel-ready showcase** (agent landing): serverless `api/agent/[cap]` verification + dummy capability execution, `api/toolcalls` log of verified caller tool calls. |
+| `examples/showcase-caller` | **Vercel-ready showcase** (caller landing): dual-tier mode toggle (Tier 1 domain / Tier 2 did:key), dummy `search`/`quote`/`summarize`/`checkout` calls signed via the bounded SDK, interactive merchant-consent iframe, local tool-call history. Static; deploy `public/`. |
+| `examples/showcase-provider` | **Vercel-ready showcase** (agent landing): serverless `api/agent/[cap]` verification for Tier 1 + Tier 2 (did:key), human-consent checkout (consent page + delegation mint), `api/toolcalls` log distinguishing tier/delegated. |
 
 ### Deploying the showcases to Vercel (separate domains)
 
@@ -165,6 +165,66 @@ agent-tls-gate-signature-v1
 <body_sha256>      (lowercase hex; empty when no body)
 <manifest_sha256>  (lowercase hex; empty when not provided)
 ```
+
+## Dual-Tier Agent Identity & Interactive Human-Consent Delegation
+
+```
+┌──────────────────────────────┐        ┌──────────────────────────────┐
+│ Tier 1 — Domain-Anchored     │        │ Tier 2 — Domainless Personal  │
+│ Agent (https://…):           │        │ Agent (did:key:…):           │
+│  identity = /…well-known/    │        │  identity = self-certifying   │
+│  agent-identity.json over TLS│        │  Ed25519 key (no domain/TLS)  │
+│  read + write capabilities   │        │  read-only caps → immediate   │
+│                              │        │  action caps → human consent  │
+└──────────────────────────────┘        └──────────────┬───────────────┘
+                                  ️ request (X-Agent-Identity + Signature) ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│            Provider verifier (verifyAgentRequest)                        │
+│  · Tier 1: fetch/validate identity doc, verify signature                 │
+│  · Tier 2: decode did:key key, verify signature (no outbound fetch)      │
+│  · Tier 2 read-only: rate-limit per public key → allow                   │
+│  · Tier 2 protected (e.g. checkout): require X-Agent-Delegation          │
+└──────────────────────────────┬───────────────────────────────────────────┘
+                               │ missing delegation → 403
+                               ▼
+              ┌─────────────────────────────────────────┐
+              │ 403 { code: CONSENT_REQUIRED,           │
+              │       challenge_id, consent_url,        │
+              │       expires_in: 180 }                 │
+              └──────────────────┬──────────────────────┘
+                                 ▼ (caller opens merchant consent frame)
+              ┌─────────────────────────────────────────┐
+              │ Merchant consent page (provider origin): │
+              │  merchant/action/amount, agent did:key,  │
+              │  expiry timer, “Approve & Authorize”     │
+              │  → mint payload-bound delegation token    │
+              │  → postMessage({ type:                   │
+              │     'tls-agent-gate:delegated', … })      │
+              └──────────────────┬──────────────────────┘
+                                 ▼ (caller retries with X-Agent-Delegation)
+              provider verifies token: agent_id + capability + payload_sha256
+              + single-use nonce → execute → 200 X-Verified-Tier: tier2-delegated
+```
+
+- **Tier 1 — Domain-Anchored Agents (`https://…`):** existing flow; verified via
+  `/.well-known/agent-identity.json` over TLS; may execute read and write
+  capabilities permitted by manifest policy.
+- **Tier 2 — Domainless Personal Agents (`did:key:…`):** self-certifying
+  Ed25519 public-key identity for agents without a domain/TLS certificate.
+  - Read-only capabilities (`search`, `quote`, `summarize`) are allowed
+    immediately when the request carries a valid Ed25519 signature, rate
+    limited per public key.
+  - Action/Purchase capabilities (e.g. `checkout` — marked
+    `requires_human_consent_for_tier2: true` in the manifest) are blocked on
+    first call with `403 { code: "CONSENT_REQUIRED", challenge_id,
+    consent_url, expires_in: 180 }`; the merchant-hosted consent frame on the
+    provider's own domain renders the human-readable action and, on approval,
+    dispatches a payload-bound delegation token via `postMessage`. The caller
+    retries with `X-Agent-Delegation` and receives `200` +
+    `X-Verified-Tier: tier2-delegated`.
+
+The showcases implement the full flow (see `examples/showcase-caller` and
+`examples/showcase-provider`).
 
 ## Pragmatic verification / routing modes
 

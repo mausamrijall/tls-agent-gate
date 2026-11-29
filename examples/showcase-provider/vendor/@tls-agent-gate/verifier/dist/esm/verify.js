@@ -12,7 +12,7 @@
  *   8. enforce the dev-key allowlist for private origins
  *   9. optionally check the manifest SHA-256 / capabilities
  */
-import { buildCanonicalPayload, formatManifestHeader, HEADER_IDENTITY, HEADER_MANIFEST, HEADER_SIGNATURE, HEADER_TOKEN, importPublicKeyFromJwk, verifyCapabilityToken, parseIdentityHeader, parseManifestHeader, parseSignatureHeader, sha256Hex, thumbprintOfJwk, utf8Encode, validateIdentityDocument, validateManifest, verifyCanonical, } from '../../../core/dist/esm/index.js';
+import { buildCanonicalPayload, decodeDidKey, formatManifestHeader, HEADER_IDENTITY, HEADER_MANIFEST, HEADER_SIGNATURE, HEADER_TOKEN, HEADER_DELEGATION, importPublicKeyFromJwk, isDidKey, parseIdentityHeader, parseManifestHeader, parseSignatureHeader, randomHexNonce, sha256Hex, thumbprintOfJwk, utf8Encode, validateIdentityDocument, validateManifest, verifyCanonical, verifyCapabilityToken, verifyDelegationToken, } from '../../../core/dist/esm/index.js';
 import { MemoryFetchCache } from "./cache.js";
 import { isPrivateOrLoopbackHost } from "./hostPolicy.js";
 import { fetchWithCache } from "./net.js";
@@ -52,6 +52,10 @@ export async function verifyAgentRequest(req, opts = {}) {
     const rawIdentity = getHeader(req.headers, HEADER_IDENTITY);
     if (!rawIdentity) {
         throw new VerificationError(VerificationErrorCode.MissingIdentityHeader, 'Missing X-Agent-Identity header — agent requests must be authenticated.', 401);
+    }
+    // Tier 2 — domainless personal agents (did:key): self-certifying key.
+    if (isDidKey(rawIdentity.trim())) {
+        return verifyTier2Request(req, rawIdentity.trim(), o, nowSec);
     }
     const identityUrl = parseIdentityHeader(rawIdentity);
     if (!identityUrl) {
@@ -337,5 +341,174 @@ export function formatResponseManifestHeader(manifest) {
         sha256: manifest.sha256,
         caps: manifest.caps,
     });
+}
+// ---------------------------------------------------------------------------
+// Tier 2 — Domainless Personal Agents (did:key)
+// ---------------------------------------------------------------------------
+/** Per-public-key request window timestamps for read rate limiting. */
+const tier2RateBuckets = new Map();
+function checkTier2RateLimit(keyFingerprint, perMinute) {
+    if (!perMinute || perMinute <= 0)
+        return;
+    const now = Date.now();
+    const windowStart = now - 60_000;
+    const bucket = (tier2RateBuckets.get(keyFingerprint) ?? []).filter((t) => t >= windowStart);
+    if (bucket.length >= perMinute) {
+        throw new VerificationError(VerificationErrorCode.RateLimited, 'Tier 2 per-key request rate limit exceeded.', 429, { keyFingerprint: keyFingerprint.slice(0, 12) });
+    }
+    bucket.push(now);
+    tier2RateBuckets.set(keyFingerprint, bucket);
+}
+function defaultConsentIssue(info) {
+    const challenge_id = randomHexNonce(16);
+    const base = info.baseUrl ?? 'https://provider.example';
+    const consent_url = `${base}/consent.html?challenge_id=${encodeURIComponent(challenge_id)}` +
+        `&capability=${encodeURIComponent(info.capability)}` +
+        `&agent_id=${encodeURIComponent(info.agentId)}`;
+    return { challenge_id, consent_url, expires_in: 180 };
+}
+async function verifyTier2Request(req, did, o, nowSec) {
+    // Decode the self-certifying public key.
+    let decoded;
+    try {
+        decoded = decodeDidKey(did);
+    }
+    catch {
+        throw new VerificationError(VerificationErrorCode.BadRequest, 'Malformed did:key identity.', 403);
+    }
+    const didFingerprint = await thumbprintOfJwk(decoded.publicKeyJwk);
+    // Signature header.
+    const rawSignature = getHeader(req.headers, HEADER_SIGNATURE);
+    if (!rawSignature) {
+        throw new VerificationError(VerificationErrorCode.MissingSignature, 'Missing X-Agent-Signature header — Tier 2 requests must be signed.', 401);
+    }
+    const signature = parseSignatureHeader(rawSignature);
+    if (!signature) {
+        throw new VerificationError(VerificationErrorCode.MalformedSignature, 'Malformed X-Agent-Signature header.');
+    }
+    if (signature.alg.toLowerCase() !== 'ed25519') {
+        throw new VerificationError(VerificationErrorCode.MalformedSignature, 'Tier 2 identities must use Ed25519 signatures.');
+    }
+    const created = Number(signature.created);
+    if (!Number.isFinite(created)) {
+        throw new VerificationError(VerificationErrorCode.MalformedSignature, 'Signature created timestamp is not a number.');
+    }
+    // Timestamp skew.
+    const skew = Number(o.skewSeconds);
+    if (Number.isFinite(skew)) {
+        const diff = Math.abs(created - nowSec);
+        if (diff > skew) {
+            const future = created > nowSec;
+            throw new VerificationError(future ? VerificationErrorCode.FutureTimestamp : VerificationErrorCode.Expired, future ? 'Signature timestamp is in the future beyond allowed skew.' : 'Signature timestamp is expired beyond allowed skew.', 401);
+        }
+    }
+    // Nonce replay.
+    const nonceStore = o.nonceStore ?? new MemoryNonceStore();
+    const nonceTtlMs = (Number(o.skewSeconds) || DEFAULT_SKEW_SECONDS) * 2000 + 5000;
+    if (!(await nonceStore.checkAndSet(signature.nonce, Date.now() + nonceTtlMs))) {
+        throw new VerificationError(VerificationErrorCode.ReplayedNonce, 'Nonce was already used — possible replay.', 401);
+    }
+    // Body hash.
+    let bodySha256 = '';
+    if (req.body !== undefined && req.body !== null) {
+        const length = typeof req.body === 'string'
+            ? utf8Encode(req.body).byteLength
+            : req.body.byteLength;
+        if (length > 0)
+            bodySha256 = await sha256Hex(req.body);
+    }
+    // Canonical signature verification.
+    const essentials = extractRequestEssentials(req);
+    const manifest = getHeader(req.headers, HEADER_MANIFEST) ? parseManifestHeader(getHeader(req.headers, HEADER_MANIFEST)) : null;
+    const manifestSha256 = manifest?.sha256 ?? '';
+    const canonical = buildCanonicalPayload({
+        method: essentials.method,
+        urlPathAndQuery: essentials.pathAndQuery,
+        host: essentials.host,
+        created: signature.created,
+        nonce: signature.nonce,
+        bodySha256,
+        manifestSha256,
+    });
+    const publicKey = await importPublicKeyFromJwk(decoded.publicKeyJwk);
+    if (!(await verifyCanonical(publicKey, canonical, signature.sig))) {
+        throw new VerificationError(VerificationErrorCode.InvalidSignature, 'Signature verification failed.', 403);
+    }
+    // Determine requested capability (path-based or explicitly required).
+    const targetCapability = o.requiredCapability ?? essentials.pathAndQuery.split('/').filter(Boolean).pop() ?? '';
+    // Read-only Tier 2 calls: rate-limit per public key, allow immediately.
+    const protectedCaps = o.tier2ProtectedCapabilities ?? [];
+    const isProtected = protectedCaps.includes(targetCapability);
+    if (!isProtected) {
+        checkTier2RateLimit(didFingerprint, o.tier2RateLimit?.perMinute);
+        return {
+            verified: true,
+            domain: did,
+            identityUrl: did,
+            keyId: signature.keyid ?? didFingerprint,
+            algorithm: 'Ed25519',
+            verifiedAt: new Date().toISOString(),
+            manifest: manifest ? { url: manifest.url, sha256: manifest.sha256, caps: manifest.caps } : null,
+            callerPolicy: null,
+            usedLocalAllowlist: false,
+            authMethod: 'signature',
+            tier: 2,
+            delegated: false,
+            didKey: did,
+        };
+    }
+    // Protected Tier 2 action — requires human-consent delegation.
+    const rawDelegation = getHeader(req.headers, HEADER_DELEGATION);
+    if (!rawDelegation || !o.delegationSecret) {
+        const issuer = o.consentChallengeIssuer ?? ((info) => defaultConsentIssue({ ...info, baseUrl: o.consentBaseUrl }));
+        const challenge = issuer({ capability: targetCapability, agentId: did, payloadSha256: bodySha256 });
+        throw new VerificationError(VerificationErrorCode.ConsentRequired, 'This capability requires human consent for Tier 2 agents.', 403, {
+            code: 'CONSENT_REQUIRED',
+            challenge_id: challenge.challenge_id,
+            consent_url: challenge.consent_url,
+            expires_in: challenge.expires_in,
+            payload_sha256: bodySha256,
+            agent_id: did,
+        });
+    }
+    const delegation = await verifyDelegationToken(rawDelegation, {
+        secret: o.delegationSecret,
+        now: Math.floor(nowSec),
+        requireAgentId: did,
+        requireCapability: targetCapability,
+        requirePayloadSha256: bodySha256,
+    });
+    if (!delegation.valid) {
+        const reason = delegation.reason;
+        if (reason === 'expired') {
+            throw new VerificationError(VerificationErrorCode.DelegationExpired, 'Delegation token expired.', 401);
+        }
+        if (reason === 'agent-mismatch' || reason === 'capability-mismatch' || reason === 'payload-mismatch') {
+            throw new VerificationError(VerificationErrorCode.DelegationInvalid, `Delegation token binding mismatch (${reason}).`, 403);
+        }
+        throw new VerificationError(VerificationErrorCode.DelegationInvalid, 'Delegation token invalid.', 403);
+    }
+    // Consume the single-use delegation nonce.
+    const delegationStore = o.delegationNonceStore ?? nonceStore;
+    const delegationClaims = delegation.claims;
+    if (!(await delegationStore.checkAndSet(delegationClaims.nonce, delegationClaims.exp * 1000))) {
+        throw new VerificationError(VerificationErrorCode.DelegationReplayed, 'Delegation token has already been used.', 401);
+    }
+    checkTier2RateLimit(didFingerprint, o.tier2RateLimit?.perMinute);
+    return {
+        verified: true,
+        domain: did,
+        identityUrl: did,
+        keyId: delegationClaims.nonce,
+        algorithm: 'Ed25519',
+        verifiedAt: new Date().toISOString(),
+        manifest: manifest ? { url: manifest.url, sha256: manifest.sha256, caps: manifest.caps } : null,
+        callerPolicy: null,
+        usedLocalAllowlist: false,
+        authMethod: 'signature',
+        tier: 2,
+        delegated: true,
+        didKey: did,
+    };
 }
 //# sourceMappingURL=verify.js.map

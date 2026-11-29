@@ -1,3 +1,4 @@
+
 import {
   AgentRuntime, PromptConsentGate, TrustInspector,
 } from '/vendor/@tls-agent-gate/browser/index.js';
@@ -5,16 +6,18 @@ import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
 
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
+const CALLER_DID = "did:key:z6Mkp5PPnMq5ZnRhKEYTFTwY7Jk7cUvpDSbwhNcA8s5JcZLj";
+
 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
 function renderHistory() {
   $('history').textContent = history.length
-    ? history.map((h) => `[${h.at}] ${h.capability} → ${h.target} status=${h.status} verified=${h.verified}`).join('\n')
+    ? history.map((h) => `[${h.at}] ${h.tier} ${h.capability} → ${h.target} status=${h.status} verified=${h.verified} delegated=${h.delegated}`).join('\n')
     : '(none)';
 }
 function remember(h) { history.unshift(h); if (history.length > 50) history.length = 50; localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); renderHistory(); }
 
-const manifest = { schemaVersion: 'agent-manifest-v1', agent: `https://${location.host}/agent`, name: 'Showcase Caller', capabilities: [{ id: 'search', name: 'Search' }, { id: 'quote', name: 'Quote' }, { id: 'summarize', name: 'Summarize' }] };
-let runtime; let bounded;
+const manifest = { schemaVersion: 'agent-manifest-v1', agent: `https://${location.host}/agent`, name: 'Showcase Caller', capabilities: [{ id: 'search', name: 'Search' }, { id: 'quote', name: 'Quote' }, { id: 'summarize', name: 'Summarize' }, { id: 'checkout', name: 'Checkout' }] };
+let runtime; let bounded; let currentMode = 'tier1';
 
 async function boot() {
   try {
@@ -41,19 +44,93 @@ async function boot() {
   } catch (e) { $('status').textContent = 'boot failed: ' + e.message; }
 }
 
-$('run').addEventListener('click', async () => {
+// Tier mode hints.
+const HINTS = {
+  tier1: 'Uses the domain-anchored identity (https://' + location.host + '/.well-known/agent-identity.json).',
+  tier2: 'Uses a self-certifying did:key identity (no domain needed). Host: ' + CALLER_DID.slice(0, 22) + '…',
+};
+function setMode() {
+  currentMode = document.querySelector('input[name=tier]:checked').value;
+  $('tier-hint').textContent = HINTS[currentMode];
+}
+document.querySelectorAll('input[name=tier]').forEach((el) => el.addEventListener('change', setMode));
+
+async function signWithMode(url, method, body) {
+  if (currentMode === 'tier2') {
+    // Tier 2: identity is our did:key; signature is over the same canonical.
+    return bounded.identitySigner.sign({ url, method, body });
+  }
+  return runtime.signOutboundRequest(url, method, body);
+}
+
+function openConsentModal(consentUrl) {
+  $('consent-modal').classList.add('open');
+  $('consent-frame').src = consentUrl;
+}
+function closeConsentModal() {
+  $('consent-modal').classList.remove('open');
+  $('consent-frame').src = 'about:blank';
+}
+$('close-modal').addEventListener('click', closeConsentModal);
+$('open-window').addEventListener('click', () => window.open($('consent-frame').src, '_blank', 'noopener'));
+
+// Listen for delegation postMessage from the provider consent iframe.
+let pendingDelegation = null;
+window.addEventListener('message', (ev) => {
+  const data = ev.data ?? {};
+  if (data.type === 'tls-agent-gate:delegated' && data.delegation_token) {
+    pendingDelegation = data.delegation_token;
+    closeConsentModal();
+    if (pendingRun) pendingRun();
+  }
+});
+let pendingRun = null;
+
+async function runCapability(skipConsent = false) {
   if (!bounded) return;
   const base = $('provider-url').value.trim().replace(/\/$/, '');
   const cap = $('cap').value;
-  const payload = cap === 'search' ? { q: 'showcase' } : cap === 'quote' ? { topic: 'agents' } : { text: 'short demo text' };
-  $('status').textContent = 'calling…';
-  const r = await bounded.callAgent({ baseUrl: base, path: `/api/agent/${cap}` }, { method: 'POST', body: payload, caps: [cap] });
-  if (!r.ok) { $('status').textContent = 'blocked: ' + (r.reason ?? 'denied'); return; }
-  const v = r.value;
-  $('result').textContent = JSON.stringify(v.text ? JSON.parse(v.text) : v, null, 2);
-  remember({ at: new Date().toISOString(), capability: cap, target: base, status: v.status, verified: v.verifiedByTarget ? v.verifiedByTarget.domain : null });
-  $('status').textContent = `HTTP ${v.status} verified=${v.verifiedByTarget ? v.verifiedByTarget.domain : 'no'}`;
-});
+  const payload = cap === 'search' ? { q: 'showcase' } : cap === 'quote' ? { topic: 'agents' } : cap === 'summarize' ? { text: 'short demo text' } : { item: 'widget', amount: 19 };
+  const path = `/api/agent/${cap}`;
+  if (currentMode === 'tier2' && cap === 'checkout' && !skipConsent && pendingDelegation === null) {
+    // First attempt → expect 403 CONSENT_REQUIRED → open modal.
+    const r = await bounded.callAgent({ baseUrl: base, path }, { method: 'POST', body: payload, caps: [cap] });
+    let body403 = null;
+    if (!r.ok && r.value && typeof r.value.text === 'string') {
+      try { body403 = JSON.parse(r.value.text); } catch { /* ignore */ }
+    }
+    if (body403?.error?.code === 'CONSENT_REQUIRED' && body403.error.consent_url) {
+      pendingRun = () => runCapability(true);
+      openConsentModal(body403.error.consent_url);
+      $('status').textContent = 'consent requested — awaiting human approval';
+      return;
+    }
+    finishCall(r, cap, base, payload);
+    return;
+  }
+  const headers = await signWithMode(`${base}${path}`, 'POST', JSON.stringify(payload));
+  if (pendingDelegation && cap === 'checkout' && currentMode === 'tier2') {
+    headers['X-Agent-Delegation'] = pendingDelegation;
+  }
+  const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(payload) });
+  const text = await res.text();
+  let json = null; try { json = JSON.parse(text); } catch { /* ignore */ }
+  if (res.status === 403 && json?.error?.code === 'CONSENT_REQUIRED' && !skipConsent) {
+    pendingRun = () => runCapability(true);
+    openConsentModal(json.error.consent_url);
+    $('status').textContent = 'consent requested — awaiting human approval';
+    return;
+  }
+  const verified = res.headers.get('x-verified-agent');
+  const tier = res.headers.get('x-verified-tier');
+  $('result').textContent = JSON.stringify(json ?? text, null, 2);
+  remember({ at: new Date().toISOString(), tier: currentMode, capability: cap, target: base, status: res.status, verified, delegated: tier === 'tier2-delegated' });
+  $('status').textContent = `HTTP ${res.status} verified=${verified} tier=${tier ?? 'tier1'}`;
+  if (pendingDelegation) pendingDelegation = null;
+}
+
+$('run').addEventListener('click', () => runCapability());
 
 renderHistory();
+setMode();
 boot();

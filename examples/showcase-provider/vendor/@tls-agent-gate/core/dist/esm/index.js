@@ -20,6 +20,8 @@ export * from "./headers.js";
 export * from "./hostPolicy.js";
 export * from "./capabilityToken.js";
 export * from "./challenge.js";
+export * from "./didkey.js";
+export * from "./delegation.js";
 export * from "./validate/miniSchema.js";
 export * from "./validate/identity.js";
 export * from "./validate/manifest.js";

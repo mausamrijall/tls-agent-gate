@@ -24,7 +24,9 @@ export declare const HEADER_IDENTITY = "X-Agent-Identity";
 export declare const HEADER_MANIFEST = "X-Agent-Manifest";
 export declare const HEADER_SIGNATURE = "X-Agent-Signature";
 export declare const HEADER_TOKEN = "X-Agent-Token";
+export declare const HEADER_DELEGATION = "X-Agent-Delegation";
 export declare const HEADER_VERIFIED_AGENT = "X-Verified-Agent";
+export declare const HEADER_VERIFIED_TIER = "X-Verified-Tier";
 export declare const HEADER_EXPOSE = "Access-Control-Expose-Headers";
 export declare const EXPOSE_HEADERS_VALUE = "X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent";
 /** Format a parameter list as `k="v"; k2="v2"`. Keys are lowercased. */

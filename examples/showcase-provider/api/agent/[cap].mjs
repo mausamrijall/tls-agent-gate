@@ -8,18 +8,23 @@ import { formatManifestHeader } from '../../vendor/@tls-agent-gate/core/dist/esm
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
 const toolCalls = globalThis.__showcaseToolCalls ?? (globalThis.__showcaseToolCalls = []);
+const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
+const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
 const ENTRY = 'https://showcase-provider.vercel.app';
 
 const CAP_EXECUTORS = {
   search: (args) => ({ hits: [ `result for "${args.q}"`, 'another hit' ] }),
   quote: (args) => ({ quote: `“${args.topic} is the future.” — demo` }),
   summarize: (args) => ({ summary: args.text.slice(0, 120) }),
+  checkout: (args) => ({ order: 'ORDER-' + String(Math.floor(Math.random() * 100000)).padStart(5, '0'), item: args.item, amount: args.amount, status: 'confirmed' }),
 };
 const CAP_SCHEMAS = {
   search: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'], additionalProperties: false },
   quote: { type: 'object', properties: { topic: { type: 'string' } }, required: ['topic'], additionalProperties: false },
   summarize: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+  checkout: { type: 'object', properties: { item: { type: 'string' }, amount: { type: 'number' } }, required: ['item', 'amount'], additionalProperties: false },
 };
+const PROTECTED = ['checkout'];
 
 export default async function handler(req, context) {
   const cap = context?.params?.cap ?? 'search';
@@ -27,12 +32,18 @@ export default async function handler(req, context) {
   for (const [k, v] of req.headers.entries()) headers[k.toLowerCase()] = v;
   const origin = headers.host ? `https://${headers.host}` : ENTRY;
   const url = new URL(req.url, origin).toString();
+  const body = await req.arrayBuffer().then((b) => new Uint8Array(b));
 
   try {
-    const body = await req.arrayBuffer().then((b) => new Uint8Array(b));
     const result = await verifyAgentRequest({ method: req.method, url, headers, body }, {
       nonceStore, cache: fetchCache, fetchTimeoutMs: 4000, fetchMaxBytes: 65536,
       checkManifest: 'if-present', allowLocalAgents: false, requireSignedRequests: true,
+      tier2ProtectedCapabilities: PROTECTED,
+      delegationSecret: DELEGATION_SECRET,
+      delegationNonceStore: nonceStore,
+      consentBaseUrl: ENTRY,
+      requiredCapability: cap,
+      tier2RateLimit: { perMinute: 60 },
     });
 
     const agent = await createBoundedAgent({
@@ -44,26 +55,47 @@ export default async function handler(req, context) {
     });
     let parsed = {};
     try { parsed = body.length ? JSON.parse(new TextDecoder().decode(body)) : {}; } catch { /* ignore */ }
-    const executed = cap === 'search' ? await agent.runTool('search', parsed) : cap === 'quote' ? await agent.runTool('quote', parsed) : await agent.runTool('summarize', parsed);
-
+    const executed = await agent.runTool(cap, parsed);
     if (!executed.ok) {
       return Response.json({ error: { code: executed.reason ?? 'ERR_CAPABILITY_DENIED', message: 'Capability denied by bounded provider' } }, { status: 403 });
     }
 
-    toolCalls.push({ at: new Date().toISOString(), callerDomain: result.domain, capability: cap, kid: result.keyId, authMethod: result.authMethod, decision: 'allowed', executed: true });
-    const answer = { verifiedDomain: result.domain, capability: cap, ...(executed.value ?? {}) };
-    return Response.json({ ok: true, ...answer }, {
-      status: 200,
-      headers: {
-        'content-type': 'application/json',
-        'x-verified-agent': result.domain,
-        ...(result.manifest ? { 'x-agent-manifest': formatManifestHeader({ url: result.manifest.url, sha256: result.manifest.sha256, caps: result.manifest.caps }) } : {}),
-        'access-control-allow-origin': '*',
-        'access-control-expose-headers': 'X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent',
-      },
-    });
+    const tier = result.tier ?? 1;
+    const delegated = result.delegated ?? false;
+    toolCalls.push({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+
+    // Persist consent context for the merchant consent page (Tier 2 checkout).
+    if (tier === 2 && cap === 'checkout' && !delegated) {
+      consentCtx.set(result.keyId, { capability: cap, agent_id: result.didKey, payload_sha256: '', summary: `${parsed.item} — $${parsed.amount}` });
+    }
+
+    const answer = { verifiedDomain: result.domain, capability: cap, tier, ...(executed.value ?? {}) };
+    const respHeaders = {
+      'content-type': 'application/json',
+      'x-verified-agent': result.domain,
+      ...(tier === 2 ? { 'x-verified-tier': delegated ? 'tier2-delegated' : 'tier2' } : {}),
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent, X-Verified-Tier',
+    };
+    return Response.json({ ok: true, ...answer }, { status: 200, headers: respHeaders });
   } catch (err) {
     if (err instanceof VerificationError) {
+      if (err.code === 'CONSENT_REQUIRED' && err.details?.challenge_id) {
+        // Store context for the merchant consent page.
+        const bodyText = new TextDecoder().decode(body);
+        let parsed = {};
+        try { parsed = body.length ? JSON.parse(bodyText) : {}; } catch { /* ignore */ }
+        consentCtx.set(err.details.challenge_id, {
+          capability: cap,
+          agent_id: err.details.agent_id ?? headers['x-agent-identity'] ?? '',
+          payload_sha256: err.details.payload_sha256 ?? '',
+          summary: cap === 'checkout' ? `${parsed.item} — $${parsed.amount}` : cap,
+        });
+        return Response.json({ error: { code: 'CONSENT_REQUIRED', challenge_id: err.details.challenge_id, consent_url: err.details.consent_url, expires_in: err.details.expires_in } }, {
+          status: 403,
+          headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent, X-Verified-Tier' },
+        });
+      }
       return Response.json({ error: { code: err.code, message: err.message } }, { status: err.statusCode, headers: { 'access-control-allow-origin': '*' } });
     }
     console.error('[showcase-provider] verify error', err);

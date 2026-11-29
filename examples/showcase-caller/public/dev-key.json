@@ -6,6 +6,6 @@
   "alg": "Ed25519",
   "kty": "OKP",
   "crv": "Ed25519",
-  "x": "4GJkYdPjS3FGi8OZVOxcpLuOhssC7samoS6vRYGWaBY",
-  "d": "Xu6dAJ7iUwzcCbLIl9_rzuc_UIOtjfnuuUDyDtWQkww"
+  "x": "jvpmZ90y5G6wDyoxsMNKlqLHHxz0g6GEJkNN2HMFPgA",
+  "d": "f4ifYT1LvYD_FkJqLAq5pZDh8ynJyIX3opBz4qLgrF0"
 }
