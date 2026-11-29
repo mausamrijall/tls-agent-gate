@@ -1,6 +1,6 @@
 {
   "name": "@tls-agent-gate/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Core protocol primitives for tls-agent-gate: schemas, canonical signing, WebCrypto Ed25519/P-256 keys, and X-Agent-* header codecs. Zero runtime dependencies (standard Web APIs only).",
   "license": "Apache-2.0",
   "type": "module",

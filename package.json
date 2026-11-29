@@ -1,6 +1,6 @@
 {
   "name": "tls-agent-gate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Open-source security & trust layer for the Open Agentic Web — TLS-anchored agent identity, signed agent requests, and a browser sandbox runtime.",
   "license": "Apache-2.0",
   "private": true,

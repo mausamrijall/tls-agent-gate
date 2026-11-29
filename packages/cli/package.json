@@ -1,6 +1,6 @@
 {
   "name": "@tls-agent-gate/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CLI for tls-agent-gate: keygen (identity documents + dev/prod keys), validate (schemas), and probe (live endpoint diagnostics).",
   "license": "Apache-2.0",
   "type": "module",

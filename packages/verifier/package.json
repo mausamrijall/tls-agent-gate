@@ -1,6 +1,6 @@
 {
   "name": "@tls-agent-gate/verifier",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Framework-agnostic request verifier for tls-agent-gate: TLS-anchored identity, localhost/private-origin policy, signature verification, nonce anti-replay, and Node/Cloudflare adapters.",
   "license": "Apache-2.0",
   "type": "module",

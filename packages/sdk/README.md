@@ -102,6 +102,36 @@ console.log(agent.auditTrail());
 console.log(await agent.verifyAuditTrail());      // true when the chain is intact
 ```
 
+## React / SPA adoption (simple functions)
+
+For a React app you don't need the full bounded-agent plumbing — use the
+adapter. It signs Tier 1 or Tier 2 calls, lists capabilities, and stores
+every tool call in Supabase with one-liners:
+
+```ts
+import { createReactAgent } from '@tls-agent-gate/sdk';
+
+const agent = await createReactAgent({
+  manifest,                          // the provider's AgentManifest
+  privateKeyJwk,                     // the caller's Ed25519 private key
+  identity: { mode: 'tier2' },       // or { mode: 'tier1', identityUrl: 'https://…/.well-known/agent-identity.json' }
+  providerBaseUrl: 'https://provider.example',
+  supabase: { url: SB_URL, anonKey: SB_ANON, table: 'toolcalls' },
+});
+
+const caps = agent.listCapabilities();               // [{ id: 'quote', … }, …]
+const res = await agent.callCapability('quote', { topic: 'agents' });
+// res.verifiedTier === 'tier2' | 'tier2-delegated' | null (Tier 1)
+// res.json is the provider's answer; the call is auto-stored to Supabase.
+
+// Manual store (e.g. for consent-delegated calls):
+await agent.storeToolCall({ capability: 'checkout', tier: 2, delegated: true, … });
+```
+
+The adapter lives in `packages/sdk/src/react.ts` and is exported from
+`@tls-agent-gate/sdk`. It uses `fetch` only — no framework coupling — so the
+same functions work in React, Vue, Svelte, or plain browser JS.
+
 ## Policy semantics (defaults)
 
 | Field | Default | Meaning |

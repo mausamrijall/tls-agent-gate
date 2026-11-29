@@ -1,6 +1,6 @@
 {
   "name": "@tls-agent-gate/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Bounded Agent Execution SDK — a default-deny capability & execution boundary for agents: allowlisted tools/commands, origin allowlists, budget/rate/timeout caps, redaction, consent gates, and an immutable audit trail.",
   "license": "Apache-2.0",
   "type": "module",
