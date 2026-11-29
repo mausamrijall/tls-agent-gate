@@ -32,7 +32,7 @@ import {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROV = join(ROOT, 'examples', 'showcase-provider');
 const CALLER = join(ROOT, 'examples', 'showcase-caller');
-const PROVIDER_ORIGIN = 'https://tls-agent-gate-provider.vercel.app';
+const PROVIDER_ORIGIN = 'https://democtnepal.ctnepal.com';
 const CALLER_URL = 'https://tls-agent-gate-caller.vercel.app/.well-known/agent-identity.json';
 
 const load = async (rel) => import(pathToFileURL(join(PROV, rel)).href);
@@ -62,7 +62,7 @@ async function installIdentityFetch() {
     if (str.includes('google.com/recaptcha/api/siteverify')) {
       const form = typeof init?.body === 'string' ? init.body : '';
       const token = new URLSearchParams(form).get('response') ?? '';
-      const base = { success: true, action: 'agent_call', hostname: 'tls-agent-gate-provider.vercel.app' };
+      const base = { success: true, action: 'agent_call', hostname: 'democtnepal.ctnepal.com' };
       const payload = token === 'LOW' ? { ...base, score: 0.2 } : { ...base, score: 0.9 };
       return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -88,7 +88,7 @@ async function buildSigned(mode, cap, bodyObj, extraHeaders = {}) {
   const priv = await importPrivateKeyFromJwk(callerKey);
   const sig = await signCanonical(priv, canonical);
   const headers = {
-    host: 'tls-agent-gate-provider.vercel.app',
+    host: 'democtnepal.ctnepal.com',
     'x-agent-identity': mode === 'tier1' ? CALLER_URL : callerDid,
     'x-agent-signature': formatSignatureHeader({ keyid: callerKid, alg: 'ed25519', created: String(created), nonce, sig }),
     ...extraHeaders,
@@ -109,7 +109,7 @@ test('public discovery: manifest is readable at both paths and marks checkout co
 test('unauthenticated capability request is rejected (401)', async () => {
   await installIdentityFetch();
   const handler = await capHandler();
-  const res = await handler(new Request(`${PROVIDER_ORIGIN}/api/agent/search`, { method: 'POST', body: '{}', headers: { host: 'tls-agent-gate-provider.vercel.app' } }), { params: { cap: 'search' } });
+  const res = await handler(new Request(`${PROVIDER_ORIGIN}/api/agent/search`, { method: 'POST', body: '{}', headers: { host: 'democtnepal.ctnepal.com' } }), { params: { cap: 'search' } });
   assert.equal(res.status, 401);
   const body = await res.json();
   assert.equal(body.error.code, 'ERR_MISSING_IDENTITY_HEADER');

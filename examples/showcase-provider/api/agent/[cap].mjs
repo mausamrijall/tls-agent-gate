@@ -11,7 +11,7 @@ const fetchCache = new MemoryFetchCache();
 const toolCalls = globalThis.__showcaseToolCalls ?? (globalThis.__showcaseToolCalls = []);
 const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
-const ENTRY = 'https://tls-agent-gate-provider.vercel.app';
+const ENTRY = 'https://democtnepal.ctnepal.com';
 
 const CAP_EXECUTORS = {
   search: (args) => ({ hits: [ `result for "${args.q}"`, 'another hit' ] }),
@@ -64,7 +64,7 @@ export default async function handler(req, context) {
         secret: process.env.RECAPTCHA_SECRET_KEY,
         minScore: process.env.RECAPTCHA_MIN_SCORE ? Number(process.env.RECAPTCHA_MIN_SCORE) : undefined,
         expectedAction: 'agent_call',
-        expectedHostname: headers.host ?? 'tls-agent-gate-provider.vercel.app',
+        expectedHostname: headers.host ?? 'democtnepal.ctnepal.com',
       });
       if (!captcha.ok) {
         return Response.json(
