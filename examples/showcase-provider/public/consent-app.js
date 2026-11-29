@@ -2,22 +2,29 @@
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const challengeId = params.get('challenge_id') ?? '';
-const siteKey = params.get('site_key') ?? '';
-const expiresIn = 180;
-let countdown = expiresIn;
+let siteKey = params.get('site_key') ?? '';
+const expiresIn = Number(params.get('expires_in') ?? 180);
 let approved = false;
 let recaptchaToken = null;
 
-$('timer').textContent = countdown + 's';
-setInterval(() => {
-  countdown--;
-  if (countdown <= 0) {
+// Absolute deadline persisted per challenge so reloads don't reset the clock.
+const DEADLINE_KEY = `consent-deadline-${challengeId}`;
+let deadline = Number(sessionStorage.getItem(DEADLINE_KEY) || 0);
+if (!deadline || deadline <= Date.now()) {
+  deadline = Date.now() + expiresIn * 1000;
+  sessionStorage.setItem(DEADLINE_KEY, String(deadline));
+}
+function renderTimer() {
+  const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  if (remaining <= 0) {
     $('timer').textContent = 'expired';
     $('approve').disabled = true;
   } else {
-    $('timer').textContent = countdown + 's';
+    $('timer').textContent = remaining + 's';
   }
-}, 1000);
+}
+renderTimer();
+setInterval(renderTimer, 1000);
 
 async function ensureRecaptcha() {
   for (let i = 0; i < 50; i++) {
@@ -26,7 +33,20 @@ async function ensureRecaptcha() {
   }
   return null;
 }
-(async function initCaptcha() {
+let infoCache = {};
+
+async function load() {
+  const res = await fetch('/api/consent/info?challenge_id=' + encodeURIComponent(challengeId));
+  infoCache = await res.json();
+  $('merchant').textContent = infoCache.merchant ?? '—';
+  $('capability').textContent = infoCache.capability ?? '—';
+  $('summary').textContent = infoCache.summary ?? '—';
+  $('agent').textContent = infoCache.agent_id ? infoCache.agent_id.slice(0, 24) + '…' : '—';
+}
+
+async function boot() {
+  await load();
+  if (!siteKey && infoCache.site_key) siteKey = infoCache.site_key;
   if (!siteKey) {
     $('note').textContent = 'reCAPTCHA not configured — dev mode.';
     return;
@@ -42,15 +62,6 @@ async function ensureRecaptcha() {
     callback: (token) => { recaptchaToken = token; },
     'expired-callback': () => { recaptchaToken = null; },
   });
-})();
-
-async function load() {
-  const res = await fetch('/api/consent/info?challenge_id=' + encodeURIComponent(challengeId));
-  const info = await res.json();
-  $('merchant').textContent = info.merchant ?? '—';
-  $('capability').textContent = info.capability ?? '—';
-  $('summary').textContent = info.summary ?? '—';
-  $('agent').textContent = info.agent_id ? info.agent_id.slice(0, 24) + '…' : '—';
 }
 
 $('approve').addEventListener('click', async () => {
@@ -79,4 +90,4 @@ $('approve').addEventListener('click', async () => {
   $('note').textContent = 'You can also close this window; the caller will finalize.';
 });
 
-load();
+boot();
