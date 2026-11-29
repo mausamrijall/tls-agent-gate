@@ -5,7 +5,7 @@ import { MemoryFetchCache } from '../../vendor/@tls-agent-gate/verifier/dist/esm
 import { createBoundedAgent } from '../../vendor/@tls-agent-gate/sdk/dist/esm/sdk.js';
 import { formatManifestHeader, randomHexNonce } from '../../vendor/@tls-agent-gate/core/dist/esm/index.js';
 import { enforceCaptchaHeader } from '../../vendor/@tls-agent-gate/verifier/dist/esm/recaptcha.js';
-import { kvAppend, kvList } from '../../api/_kv.mjs';
+import { appendToolCall, listToolCalls } from '../../api/_store.mjs';
 
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
@@ -97,8 +97,8 @@ async function handle(req, context) {
 
     const tier = result.tier ?? 1;
     const delegated = result.delegated ?? false;
-    await kvAppend({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
-    const currentLog = await kvList();
+    await appendToolCall({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+    const currentLog = await listToolCalls();
 
     // Persist consent context for the merchant consent page (Tier 2 checkout).
     if (tier === 2 && cap === 'checkout' && !delegated) {

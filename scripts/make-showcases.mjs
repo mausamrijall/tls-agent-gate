@@ -493,8 +493,8 @@ async function handle(req, context) {
 
     const tier = result.tier ?? 1;
     const delegated = result.delegated ?? false;
-    await kvAppend({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
-    const currentLog = await kvList();
+    await appendToolCall({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+    const currentLog = await listToolCalls();
 
     // Persist consent context for the merchant consent page (Tier 2 checkout).
     if (tier === 2 && cap === 'checkout' && !delegated) {
@@ -604,11 +604,11 @@ export { POST };
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'approve.mjs'), apiConsentApprove);
 
-const apiToolCalls = `import { kvList } from './_kv.mjs';
+const apiToolCalls = `import { listToolCalls } from './_store.mjs';
 
 export async function GET(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,OPTIONS' } });
-  const list = await kvList();
+  const list = await listToolCalls();
   return Response.json(list, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
 }
 `;
