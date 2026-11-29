@@ -6,7 +6,8 @@
   "description": "Vercel serverless landing (agent provider) for the tls-agent-gate showcase.",
   "scripts": {
     "start": "node server.js",
-    "build": "echo serverless"
+    "build": "echo serverless",
+    "test": "node --test ../../tests/showcase-provider.features.test.mjs"
   },
   "engines": {
     "node": ">=22"

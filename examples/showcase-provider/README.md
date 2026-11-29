@@ -1,31 +1,41 @@
 # Showcase Provider (Vercel serverless landing)
 
 A minimal, self-contained landing page for the **provider/agent** side of the
-`tls-agent-gate` showcase — with the **dual-tier** model and interactive
-human-consent delegation.
+`tls-agent-gate` showcase — dual-tier verification and **server-hosted human
+consent with reCAPTCHA**.
 
 ## What it demonstrates
 
-- `api/agent/[cap].mjs` — serverless verification of `X-Agent-Identity` +
-  `X-Agent-Signature` for both tiers:
-  - **Tier 1** (`https://…`): `.well-known` identity fetch + signature verify;
-    read + write capabilities execute normally.
+- **Public discovery** — `agent-manifest.json` and `/.well-known/agent-manifest.json`
+  are served without auth, advertising capabilities; `checkout` is marked
+  `requires_human_consent_for_tier2: true` + `requires_recaptcha: true`.
+- `api/agent/[cap].mjs` — authenticated `GET/POST /api/agent/{capability}`:
+  - **Tier 1** (`https://…`): `.well-known` identity fetch + signature verify.
   - **Tier 2** (`did:key:…`): self-certifying key decode + signature verify
-    (no outbound fetch). Read-only caps are allowed immediately (rate-limited
-    per public key); `checkout` requires human consent → `403
-    CONSENT_REQUIRED` with `challenge_id` / `consent_url` / `expires_in`.
-  - **Delegated retry** with `X-Agent-Delegation`: token bound to `agent_id` +
-    `capability` + `payload_sha256` with a single-use nonce → `200` +
-    `X-Verified-Tier: tier2-delegated`.
-- `api/consent/info.mjs`, `api/consent/approve.mjs`, `public/consent.html` —
-  merchant-hosted consent page (anti-clickjacking CSP, human-readable action
-  summary, expiry timer, **Approve & Authorize Agent** button, and postMessage
-  dispatch back to the caller),
-- success responses with `X-Verified-Agent` + `X-Agent-Manifest` +
-  `Access-Control-Expose-Headers: X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent, X-Verified-Tier`,
-- `api/toolcalls.mjs` — JSON log of verified caller tool calls that clearly
-  distinguishes Tier 1 (domain) from Tier 2 (`did:key`, `delegated`
-  true/false); landing page polls it every 3s.
+    (no outbound fetch). Read-only caps (`search`, `quote`, `summarize`) are
+    allowed immediately (rate-limited per key); `checkout` requires consent →
+    `403 CONSENT_REQUIRED { challenge_id, consent_url, expires_in }`.
+  - **Delegated retry** with `X-Agent-Delegation` → `200` + `X-Verified-Tier:
+    tier2-delegated` (token bound to agent_id + capability + payload_sha256,
+    single-use nonce).
+- **Server-hosted consent**: `public/consent.html` (`/consent`, hosted on the
+  provider's own domain) shows the action summary, `challenge_id`, expiry
+  timer, and a **reCAPTCHA widget** (`RECAPTCHA_SITE_KEY`); on approval it
+  calls `api/consent/verify` which verifies the token server-side with Google
+  (`RECAPTCHA_SECRET_KEY`), mints the payload-bound delegation token, and
+  dispatches it via `postMessage`. Clients without a custom SDK can also poll
+  `api/consent/status?challenge_id=…` to complete the flow.
+- Success responses include `X-Verified-Agent`, `X-Agent-Manifest`, and
+  `Access-Control-Expose-Headers: X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent, X-Verified-Tier`.
+- `api/toolcalls.mjs` logs verified caller tool calls distinguishing Tier 1 /
+  Tier 2 + delegated; landing page polls it every 3s.
+
+## Environment (Vercel)
+
+| Var | Purpose |
+| --- | --- |
+| `RECAPTCHA_SITE_KEY` | reCAPTCHA widget on `/consent` (v2 checkbox). |
+| `RECAPTCHA_SECRET_KEY` | Server-side Google siteverify. When unset (dev) verification is bypassed. |
 
 ## Deploy to Vercel
 
@@ -33,9 +43,10 @@ human-consent delegation.
 2. `api/` is auto-detected as serverless functions (Node ≥ 22).
 3. `vendor/` contains built `core`/`verifier`/`sdk` packages with rewritten
    relative imports — no monorepo resolution needed.
-4. Point the caller's provider URL here; the caller must host its identity at
-   the URL/`did:key` it sends in `X-Agent-Identity`.
+4. Set `RECAPTCHA_*` env vars and point the caller's provider URL here.
 
-## Local preview
+## Feature tests
 
-The API handler can be exercised directly (dev-only harness, not shipped).
+```bash
+npm run test --workspace showcase-provider   # 9 dual-tier/consent/recaptcha checks
+```

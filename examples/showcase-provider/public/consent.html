@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Authorize Agent — Merchant Consent</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; script-src 'self' https://www.google.com https://www.gstatic.com; img-src 'self' https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'">
 <style>
  body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
  .wrap{max-width:480px;margin:40px auto;padding:0 20px}
@@ -13,6 +13,7 @@
  .timer{color:#b45309;font-weight:600}
  button{width:100%;background:#0b6e4f;color:#fff;border:0;border-radius:8px;padding:12px;font-size:15px;cursor:pointer;margin-top:18px}
  button:disabled{opacity:.5}
+ #recaptcha{margin-top:14px;display:flex;justify-content:center}
 </style></head><body>
 <div class="wrap"><div class="card">
  <h1>Authorize Agent</h1>
@@ -24,17 +25,36 @@
   <div class="row"><dt>Requesting agent</dt><dd id="agent">…</dd></div>
   <div class="row"><dt>Decision expires in</dt><dd class="timer" id="timer">180s</dd></div>
  </dl>
+ <div id="recaptcha"></div>
  <button id="approve">Approve &amp; Authorize Agent</button>
+ <p class="muted" id="note" style="margin-top:10px">The caller will be notified automatically on approval (or you can close this window).</p>
 </div></div>
+<script src="https://www.google.com/recaptcha/api.js?render=explicit&onload=_rcOnLoad" async defer></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const challengeId = params.get('challenge_id') ?? '';
+const siteKey = params.get('site_key') ?? '';
 const expiresIn = 180;
 let countdown = expiresIn;
 let approved = false;
+let recaptchaToken = null;
 $('timer').textContent = countdown + 's';
 setInterval(() => { countdown--; if (countdown <= 0) { $('timer').textContent = 'expired'; $('approve').disabled = true; } else $('timer').textContent = countdown + 's'; }, 1000);
+
+window._rcOnLoad = () => {
+  if (siteKey && typeof window.grecaptcha !== 'undefined') {
+    window.grecaptcha.render('recaptcha', {
+      sitekey: siteKey,
+      size: 'normal',
+      callback: (token) => { recaptchaToken = token; },
+      'expired-callback': () => { recaptchaToken = null; },
+    });
+  } else {
+    $('note').textContent = 'reCAPTCHA not configured — dev mode.';
+  }
+};
+
 async function load() {
   const res = await fetch('/api/consent/info?challenge_id=' + encodeURIComponent(challengeId));
   const info = await res.json();
@@ -45,20 +65,26 @@ async function load() {
 }
 $('approve').addEventListener('click', async () => {
   if (approved) return;
+  if (siteKey && !recaptchaToken) { $('note').textContent = 'Please complete the reCAPTCHA check first.'; return; }
   approved = true;
   $('approve').disabled = true;
-  const res = await fetch('/api/consent/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ challenge_id: challengeId }) });
+  const res = await fetch('/api/consent/verify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ challenge_id: challengeId, recaptcha_token: recaptchaToken }),
+  });
   const data = await res.json();
-  if (!data.delegation_token) { $('approve').textContent = 'Failed'; return; }
-  const targetOrigin = new URLSearchParams(location.search).get('origin') || location.origin;
-  // Notify the opener (caller page).
-  if (window.opener) {
-    window.opener.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
-  } else {
-    // Embedded iframe: bubble to the parent via window.parent.
-    window.parent.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
+  if (!data.delegation_token) {
+    $('approve').textContent = 'Failed';
+    $('note').textContent = data.error?.code ?? 'Verification failed';
+    return;
   }
+  const targetOrigin = params.get('origin') || location.origin;
+  // Notify the opener (caller page) — or the parent if we are a framed iframe.
+  const target = window.opener ?? window.parent;
+  target.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
   $('approve').textContent = 'Delegated ✓ — you can close this window.';
+  $('note').textContent = 'You can also close this window; the caller will finalize.';
 });
 load();
 </script>

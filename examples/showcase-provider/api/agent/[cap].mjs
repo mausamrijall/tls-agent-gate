@@ -3,7 +3,7 @@ import { VerificationError } from '../../vendor/@tls-agent-gate/verifier/dist/es
 import { MemoryNonceStore } from '../../vendor/@tls-agent-gate/verifier/dist/esm/nonce.js';
 import { MemoryFetchCache } from '../../vendor/@tls-agent-gate/verifier/dist/esm/cache.js';
 import { createBoundedAgent } from '../../vendor/@tls-agent-gate/sdk/dist/esm/sdk.js';
-import { formatManifestHeader } from '../../vendor/@tls-agent-gate/core/dist/esm/headers.js';
+import { formatManifestHeader, randomHexNonce } from '../../vendor/@tls-agent-gate/core/dist/esm/index.js';
 
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
@@ -44,6 +44,16 @@ export default async function handler(req, context) {
       consentBaseUrl: ENTRY,
       requiredCapability: cap,
       tier2RateLimit: { perMinute: 60 },
+      consentChallengeIssuer: (info) => {
+        const challenge_id = randomHexNonce(16);
+        const url = new URL('/consent', ENTRY);
+        url.searchParams.set('challenge_id', challenge_id);
+        url.searchParams.set('capability', info.capability);
+        url.searchParams.set('agent_id', info.agentId);
+        const siteKey = process.env.RECAPTCHA_SITE_KEY ?? '';
+        if (siteKey) url.searchParams.set('site_key', siteKey);
+        return { challenge_id, consent_url: url.toString(), expires_in: 180 };
+      },
     });
 
     const agent = await createBoundedAgent({

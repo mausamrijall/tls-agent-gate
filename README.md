@@ -214,14 +214,20 @@ agent-tls-gate-signature-v1
   - Read-only capabilities (`search`, `quote`, `summarize`) are allowed
     immediately when the request carries a valid Ed25519 signature, rate
     limited per public key.
-  - Action/Purchase capabilities (e.g. `checkout` — marked
-    `requires_human_consent_for_tier2: true` in the manifest) are blocked on
-    first call with `403 { code: "CONSENT_REQUIRED", challenge_id,
-    consent_url, expires_in: 180 }`; the merchant-hosted consent frame on the
-    provider's own domain renders the human-readable action and, on approval,
-    dispatches a payload-bound delegation token via `postMessage`. The caller
-    retries with `X-Agent-Delegation` and receives `200` +
-    `X-Verified-Tier: tier2-delegated`.
+  - Manifests are **publicly discoverable** (`agent-manifest.json` and
+    `/.well-known/agent-manifest.json`) and advertise state-changing
+    capabilities such as `checkout` with `requires_human_consent_for_tier2:
+    true` + `requires_recaptcha: true`.
+  - Action/Purchase capabilities are blocked on first call with `403 { code:
+    "CONSENT_REQUIRED", challenge_id, consent_url, expires_in: 180 }`; the
+    merchant-hosted consent page on the provider's own domain (`/consent`)
+    renders the human-readable action and a reCAPTCHA widget
+    (`RECAPTCHA_SITE_KEY`), and `/api/consent/verify` validates the token
+    server-side (`RECAPTCHA_SECRET_KEY`), mints a payload-bound delegation
+    token, and dispatches it via `postMessage` (or `/api/consent/status`
+    polling for SDK-less clients). The caller retries with
+    `X-Agent-Delegation` and receives `200` + `X-Verified-Tier:
+    tier2-delegated`.
 
 The showcases implement the full flow (see `examples/showcase-caller` and
 `examples/showcase-provider`).

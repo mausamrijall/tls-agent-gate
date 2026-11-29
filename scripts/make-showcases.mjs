@@ -57,7 +57,7 @@ const CAPS = [
   { id: 'search', name: 'Search', description: 'Dummy full-text search.', inputSchema: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'], additionalProperties: false } },
   { id: 'quote', name: 'Quote', description: 'Return a canned quote.', inputSchema: { type: 'object', properties: { topic: { type: 'string' } }, required: ['topic'], additionalProperties: false } },
   { id: 'summarize', name: 'Summarize', description: 'Dummy summarizer.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } },
-  { id: 'checkout', name: 'Checkout', description: 'Dummy purchase action — requires human consent for Tier 2 agents.', requires_human_consent_for_tier2: true, inputSchema: { type: 'object', properties: { item: { type: 'string' }, amount: { type: 'number' } }, required: ['item', 'amount'], additionalProperties: false } },
+  { id: 'checkout', name: 'Checkout', description: 'Dummy purchase action — requires human consent + reCAPTCHA for Tier 2 agents.', requires_human_consent_for_tier2: true, requires_recaptcha: true, inputSchema: { type: 'object', properties: { item: { type: 'string' }, amount: { type: 'number' } }, required: ['item', 'amount'], additionalProperties: false } },
 ];
 
 const EXECUTORS = {
@@ -261,10 +261,39 @@ $('open-window').addEventListener('click', () => window.open($('consent-frame').
 
 // Listen for delegation postMessage from the provider consent iframe.
 let pendingDelegation = null;
+let currentConsentBase = '';
+let consentPollTimer = null;
+function stopConsentPoll() { if (consentPollTimer) { clearInterval(consentPollTimer); consentPollTimer = null; } }
+function extractChallengeId(urlStr) { try { return new URL(urlStr).searchParams.get('challenge_id') ?? ''; } catch { return ''; } }
+function pollConsentStatus(challengeId) {
+  stopConsentPoll();
+  const started = Date.now();
+  consentPollTimer = setInterval(async () => {
+    if (Date.now() - started > 200000) { stopConsentPoll(); return; }
+    try {
+      const res = await fetch(\`\${currentConsentBase}/api/consent/status?challenge_id=\${encodeURIComponent(challengeId)}\`);
+      const j = await res.json();
+      if (j.status === 'approved' && j.delegation_token) {
+        stopConsentPoll();
+        pendingDelegation = j.delegation_token;
+        closeConsentModal();
+        if (pendingRun) pendingRun();
+      }
+    } catch { /* ignore */ }
+  }, 1500);
+}
+function openConsentWithPoll(consentUrl, base) {
+  currentConsentBase = base;
+  const challengeId = extractChallengeId(consentUrl);
+  openConsentModal(consentUrl);
+  if (challengeId) pollConsentStatus(challengeId);
+  $('status').textContent = 'consent requested — awaiting human approval';
+}
 window.addEventListener('message', (ev) => {
   const data = ev.data ?? {};
   if (data.type === 'tls-agent-gate:delegated' && data.delegation_token) {
     pendingDelegation = data.delegation_token;
+    stopConsentPoll();
     closeConsentModal();
     if (pendingRun) pendingRun();
   }
@@ -286,8 +315,7 @@ async function runCapability(skipConsent = false) {
     }
     if (body403?.error?.code === 'CONSENT_REQUIRED' && body403.error.consent_url) {
       pendingRun = () => runCapability(true);
-      openConsentModal(body403.error.consent_url);
-      $('status').textContent = 'consent requested — awaiting human approval';
+      openConsentWithPoll(body403.error.consent_url, base);
       return;
     }
     finishCall(r, cap, base, payload);
@@ -302,8 +330,7 @@ async function runCapability(skipConsent = false) {
   let json = null; try { json = JSON.parse(text); } catch { /* ignore */ }
   if (res.status === 403 && json?.error?.code === 'CONSENT_REQUIRED' && !skipConsent) {
     pendingRun = () => runCapability(true);
-    openConsentModal(json.error.consent_url);
-    $('status').textContent = 'consent requested — awaiting human approval';
+    openConsentWithPoll(json.error.consent_url, base);
     return;
   }
   const verified = res.headers.get('x-verified-agent');
@@ -329,8 +356,11 @@ mkdirSync(join(PROVIDER_DIR, 'api', 'agent'), { recursive: true });
 mkdirSync(join(PROVIDER_DIR, 'api', 'consent'), { recursive: true });
 
 writeFileSync(join(PROVIDER_DIR, 'public', '.well-known', 'agent-identity.json'), JSON.stringify(await identityDoc(providerDomain, providerKey), null, 2) + '\n');
-writeFileSync(join(PROVIDER_DIR, 'public', 'agent-manifest.json'), JSON.stringify(dummyManifest(`https://${providerDomain}/agent`, 'Showcase Provider', 'Dummy capability provider for the agent showcase.'), null, 2) + '\n');
-writeFileSync(join(PROVIDER_DIR, 'package.json'), JSON.stringify({ name: 'showcase-provider', version: '0.1.0', private: true, type: 'module', description: 'Vercel serverless landing (agent provider) for the tls-agent-gate showcase.', scripts: { start: 'node server.js', build: 'echo serverless' }, engines: { node: '>=22' } }, null, 2) + '\n');
+const providerManifest = dummyManifest(`https://${providerDomain}/agent`, 'Showcase Provider', 'Dummy capability provider for the agent showcase.');
+writeFileSync(join(PROVIDER_DIR, 'public', 'agent-manifest.json'), JSON.stringify(providerManifest, null, 2) + '\n');
+// Public discovery: also serve under /.well-known/agent-manifest.json.
+writeFileSync(join(PROVIDER_DIR, 'public', '.well-known', 'agent-manifest.json'), JSON.stringify(providerManifest, null, 2) + '\n');
+writeFileSync(join(PROVIDER_DIR, 'package.json'), JSON.stringify({ name: 'showcase-provider', version: '0.1.0', private: true, type: 'module', description: 'Vercel serverless landing (agent provider) for the tls-agent-gate showcase.', scripts: { start: 'node server.js', build: 'echo serverless', test: 'node --test ../../tests/showcase-provider.features.test.mjs' }, engines: { node: '>=22' } }, null, 2) + '\n');
 
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
 const ENTRY = `https://${providerDomain}`;
@@ -341,7 +371,7 @@ import { VerificationError } from '../../vendor/@tls-agent-gate/verifier/dist/es
 import { MemoryNonceStore } from '../../vendor/@tls-agent-gate/verifier/dist/esm/nonce.js';
 import { MemoryFetchCache } from '../../vendor/@tls-agent-gate/verifier/dist/esm/cache.js';
 import { createBoundedAgent } from '../../vendor/@tls-agent-gate/sdk/dist/esm/sdk.js';
-import { formatManifestHeader } from '../../vendor/@tls-agent-gate/core/dist/esm/headers.js';
+import { formatManifestHeader, randomHexNonce } from '../../vendor/@tls-agent-gate/core/dist/esm/index.js';
 
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
@@ -382,6 +412,16 @@ export default async function handler(req, context) {
       consentBaseUrl: ENTRY,
       requiredCapability: cap,
       tier2RateLimit: { perMinute: 60 },
+      consentChallengeIssuer: (info) => {
+        const challenge_id = randomHexNonce(16);
+        const url = new URL('/consent', ENTRY);
+        url.searchParams.set('challenge_id', challenge_id);
+        url.searchParams.set('capability', info.capability);
+        url.searchParams.set('agent_id', info.agentId);
+        const siteKey = process.env.RECAPTCHA_SITE_KEY ?? '';
+        if (siteKey) url.searchParams.set('site_key', siteKey);
+        return { challenge_id, consent_url: url.toString(), expires_in: 180 };
+      },
     });
 
     const agent = await createBoundedAgent({
@@ -455,21 +495,56 @@ export default async function handler(req) {
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'info.mjs'), apiConsentInfo);
 
-const apiConsentApprove = `import { issueDelegationToken } from '../../vendor/@tls-agent-gate/core/dist/esm/delegation.js';
+// Server-hosted consent: verify reCAPTCHA (when configured), mint a single-use
+// delegation token bound to challenge_id + payload_sha256, and store approval
+// so mobile/web clients can poll /api/consent/status.
+const apiConsentVerify = `import { verifyRecaptchaToken } from '../../vendor/@tls-agent-gate/verifier/dist/esm/recaptcha.js';
+import { issueDelegationToken } from '../../vendor/@tls-agent-gate/core/dist/esm/delegation.js';
 const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
+const consentStatus = globalThis.__showcaseConsentStatus ?? (globalThis.__showcaseConsentStatus = new Map());
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
+function cors(headers = {}) { return { 'access-control-allow-origin': '*', ...headers }; }
 export default async function handler(req) {
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'content-type' } });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors({ 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'content-type' }) });
   let parsed = {};
   try { parsed = await req.json(); } catch { /* ignore */ }
   const challenge_id = parsed.challenge_id ?? '';
+
+  // Server-side reCAPTCHA verification first (bypassed in dev when no secret).
+  const recaptcha = await verifyRecaptchaToken(parsed.recaptcha_token, { secret: process.env.RECAPTCHA_SECRET_KEY });
+  if (!recaptcha.ok) {
+    return Response.json({ error: { code: 'RECAPTCHA_FAILED', message: 'reCAPTCHA verification failed' } }, { status: 403, headers: cors() });
+  }
+
   const ctx = consentCtx.get(challenge_id);
-  if (!ctx || !ctx.agent_id) return Response.json({ error: 'unknown challenge' }, { status: 404, headers: { 'access-control-allow-origin': '*' } });
+  if (!ctx || !ctx.agent_id) return Response.json({ error: 'unknown challenge' }, { status: 404, headers: cors() });
+
   const { token, nonce, exp } = await issueDelegationToken({
     challenge_id, agent_id: ctx.agent_id, capability: ctx.capability, payload_sha256: ctx.payload_sha256,
   }, { secret: DELEGATION_SECRET });
-  return Response.json({ ok: true, challenge_id, delegation_token: token, expires_at: exp }, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+  consentStatus.set(challenge_id, { approved: true, delegation_token: token, expires_at: exp });
+  return Response.json({ ok: true, challenge_id, delegation_token: token, expires_at: exp }, { headers: cors({ 'content-type': 'application/json' }) });
 }
+`;
+writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'verify.mjs'), apiConsentVerify);
+
+const apiConsentStatus = `const consentStatus = globalThis.__showcaseConsentStatus ?? (globalThis.__showcaseConsentStatus = new Map());
+export default async function handler(req) {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,OPTIONS' } });
+  const url = new URL(req.url, 'https://x');
+  const challenge_id = url.searchParams.get('challenge_id') ?? '';
+  const st = consentStatus.get(challenge_id);
+  const body = st
+    ? { challenge_id, status: 'approved', delegation_token: st.delegation_token, expires_at: st.expires_at }
+    : { challenge_id, status: 'pending', delegation_token: null };
+  return Response.json(body, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+}
+`;
+writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'status.mjs'), apiConsentStatus);
+
+// Backward-compatible alias.
+const apiConsentApprove = `import handler from './verify.mjs';
+export default handler;
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'approve.mjs'), apiConsentApprove);
 
@@ -514,7 +589,7 @@ refresh(); setInterval(refresh, 3000);
 writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Authorize Agent — Merchant Consent</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; script-src 'self' https://www.google.com https://www.gstatic.com; img-src 'self' https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'">
 <style>
  body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
  .wrap{max-width:480px;margin:40px auto;padding:0 20px}
@@ -526,6 +601,7 @@ writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
  .timer{color:#b45309;font-weight:600}
  button{width:100%;background:#0b6e4f;color:#fff;border:0;border-radius:8px;padding:12px;font-size:15px;cursor:pointer;margin-top:18px}
  button:disabled{opacity:.5}
+ #recaptcha{margin-top:14px;display:flex;justify-content:center}
 </style></head><body>
 <div class="wrap"><div class="card">
  <h1>Authorize Agent</h1>
@@ -537,17 +613,36 @@ writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
   <div class="row"><dt>Requesting agent</dt><dd id="agent">…</dd></div>
   <div class="row"><dt>Decision expires in</dt><dd class="timer" id="timer">180s</dd></div>
  </dl>
+ <div id="recaptcha"></div>
  <button id="approve">Approve &amp; Authorize Agent</button>
+ <p class="muted" id="note" style="margin-top:10px">The caller will be notified automatically on approval (or you can close this window).</p>
 </div></div>
+<script src="https://www.google.com/recaptcha/api.js?render=explicit&onload=_rcOnLoad" async defer></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const challengeId = params.get('challenge_id') ?? '';
+const siteKey = params.get('site_key') ?? '';
 const expiresIn = 180;
 let countdown = expiresIn;
 let approved = false;
+let recaptchaToken = null;
 $('timer').textContent = countdown + 's';
 setInterval(() => { countdown--; if (countdown <= 0) { $('timer').textContent = 'expired'; $('approve').disabled = true; } else $('timer').textContent = countdown + 's'; }, 1000);
+
+window._rcOnLoad = () => {
+  if (siteKey && typeof window.grecaptcha !== 'undefined') {
+    window.grecaptcha.render('recaptcha', {
+      sitekey: siteKey,
+      size: 'normal',
+      callback: (token) => { recaptchaToken = token; },
+      'expired-callback': () => { recaptchaToken = null; },
+    });
+  } else {
+    $('note').textContent = 'reCAPTCHA not configured — dev mode.';
+  }
+};
+
 async function load() {
   const res = await fetch('/api/consent/info?challenge_id=' + encodeURIComponent(challengeId));
   const info = await res.json();
@@ -558,20 +653,26 @@ async function load() {
 }
 $('approve').addEventListener('click', async () => {
   if (approved) return;
+  if (siteKey && !recaptchaToken) { $('note').textContent = 'Please complete the reCAPTCHA check first.'; return; }
   approved = true;
   $('approve').disabled = true;
-  const res = await fetch('/api/consent/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ challenge_id: challengeId }) });
+  const res = await fetch('/api/consent/verify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ challenge_id: challengeId, recaptcha_token: recaptchaToken }),
+  });
   const data = await res.json();
-  if (!data.delegation_token) { $('approve').textContent = 'Failed'; return; }
-  const targetOrigin = new URLSearchParams(location.search).get('origin') || location.origin;
-  // Notify the opener (caller page).
-  if (window.opener) {
-    window.opener.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
-  } else {
-    // Embedded iframe: bubble to the parent via window.parent.
-    window.parent.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
+  if (!data.delegation_token) {
+    $('approve').textContent = 'Failed';
+    $('note').textContent = data.error?.code ?? 'Verification failed';
+    return;
   }
+  const targetOrigin = params.get('origin') || location.origin;
+  // Notify the opener (caller page) — or the parent if we are a framed iframe.
+  const target = window.opener ?? window.parent;
+  target.postMessage({ type: 'tls-agent-gate:delegated', challenge_id: challengeId, delegation_token: data.delegation_token }, targetOrigin);
   $('approve').textContent = 'Delegated ✓ — you can close this window.';
+  $('note').textContent = 'You can also close this window; the caller will finalize.';
 });
 load();
 </script>

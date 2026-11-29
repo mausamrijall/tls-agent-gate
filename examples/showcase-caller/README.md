@@ -1,8 +1,8 @@
 # Showcase Caller (Vercel static landing)
 
 A minimal, self-contained landing page for the **caller** side of the
-`tls-agent-gate` showcase — with the **dual-tier** (Tier 1 domain + Tier 2
-did:key) model.
+`tls-agent-gate` showcase — dual-tier (Tier 1 domain + Tier 2 did:key) with
+interactive human-consent delegation.
 
 ## What it demonstrates
 
@@ -10,16 +10,17 @@ did:key) model.
   `agent-manifest.json`, `runtime.js`,
 - **dual-tier mode toggle**: Tier 1 (domain-anchored identity) vs Tier 2
   (self-certifying `did:key` identity),
-- a **capability selector**: read-only `search`/`quote`/`summarize` and
+- **capability selector**: read-only `search`/`quote`/`summarize` and
   human-consent `checkout`,
 - signed outbound calls (Ed25519) through the bounded SDK with a consent gate,
-- **interactive merchant consent iframe**: on a Tier 2 `checkout` `403
-  CONSENT_REQUIRED`, the caller opens the provider's `consent_url` in a modal
-  iframe, listens for `tls-agent-gate:delegated` postMessage, attaches
-  `X-Agent-Delegation`, and automatically retries,
+- **interactive consent**: on a Tier 2 `checkout` `403 CONSENT_REQUIRED`, the
+  caller opens the provider's `/consent` URL in a modal iframe, listens for
+  `tls-agent-gate:delegated` postMessage **and** polls
+  `/api/consent/status?challenge_id=…` (fallback for mobile/web clients),
+  then attaches `X-Agent-Delegation` and automatically retries,
 - `X-Agent-*` header inspection via the Trust Inspector,
-- a **caller tool-call history** persisted in `localStorage` (tier, capability,
-  status, verified, delegated).
+- **caller tool-call history** in `localStorage` (tier, capability, status,
+  verified, delegated).
 
 ## Deploy to Vercel
 
@@ -37,6 +38,3 @@ did:key) model.
 ```bash
 npm start   # http://localhost:4273
 ```
-
-> `public/dev-key.json` is served for demo purposes only — never ship this
-> pattern to production.

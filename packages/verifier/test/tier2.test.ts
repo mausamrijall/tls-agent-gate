@@ -100,7 +100,7 @@ test('Tier 2 protected capability returns 403 CONSENT_REQUIRED with challenge + 
   assert.ok(captured.details);
   assert.equal(captured.details['code'], 'CONSENT_REQUIRED');
   assert.ok(typeof captured.details['challenge_id'] === 'string');
-  assert.ok(String(captured.details['consent_url']).includes('/consent.html'));
+  assert.ok(String(captured.details['consent_url']).includes('/consent'));
   assert.equal(captured.details['expires_in'], 180);
 });
 

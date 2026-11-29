@@ -6,7 +6,7 @@ import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
 
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
-const CALLER_DID = "did:key:z6Mkp5PPnMq5ZnRhKEYTFTwY7Jk7cUvpDSbwhNcA8s5JcZLj";
+const CALLER_DID = "did:key:z6Mkoin1CyLNRCdeaHihAwcP8d59rJDJXjQ7rXAkFWvisHZJ";
 
 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
 function renderHistory() {
@@ -76,10 +76,39 @@ $('open-window').addEventListener('click', () => window.open($('consent-frame').
 
 // Listen for delegation postMessage from the provider consent iframe.
 let pendingDelegation = null;
+let currentConsentBase = '';
+let consentPollTimer = null;
+function stopConsentPoll() { if (consentPollTimer) { clearInterval(consentPollTimer); consentPollTimer = null; } }
+function extractChallengeId(urlStr) { try { return new URL(urlStr).searchParams.get('challenge_id') ?? ''; } catch { return ''; } }
+function pollConsentStatus(challengeId) {
+  stopConsentPoll();
+  const started = Date.now();
+  consentPollTimer = setInterval(async () => {
+    if (Date.now() - started > 200000) { stopConsentPoll(); return; }
+    try {
+      const res = await fetch(`${currentConsentBase}/api/consent/status?challenge_id=${encodeURIComponent(challengeId)}`);
+      const j = await res.json();
+      if (j.status === 'approved' && j.delegation_token) {
+        stopConsentPoll();
+        pendingDelegation = j.delegation_token;
+        closeConsentModal();
+        if (pendingRun) pendingRun();
+      }
+    } catch { /* ignore */ }
+  }, 1500);
+}
+function openConsentWithPoll(consentUrl, base) {
+  currentConsentBase = base;
+  const challengeId = extractChallengeId(consentUrl);
+  openConsentModal(consentUrl);
+  if (challengeId) pollConsentStatus(challengeId);
+  $('status').textContent = 'consent requested — awaiting human approval';
+}
 window.addEventListener('message', (ev) => {
   const data = ev.data ?? {};
   if (data.type === 'tls-agent-gate:delegated' && data.delegation_token) {
     pendingDelegation = data.delegation_token;
+    stopConsentPoll();
     closeConsentModal();
     if (pendingRun) pendingRun();
   }
@@ -101,8 +130,7 @@ async function runCapability(skipConsent = false) {
     }
     if (body403?.error?.code === 'CONSENT_REQUIRED' && body403.error.consent_url) {
       pendingRun = () => runCapability(true);
-      openConsentModal(body403.error.consent_url);
-      $('status').textContent = 'consent requested — awaiting human approval';
+      openConsentWithPoll(body403.error.consent_url, base);
       return;
     }
     finishCall(r, cap, base, payload);
@@ -117,8 +145,7 @@ async function runCapability(skipConsent = false) {
   let json = null; try { json = JSON.parse(text); } catch { /* ignore */ }
   if (res.status === 403 && json?.error?.code === 'CONSENT_REQUIRED' && !skipConsent) {
     pendingRun = () => runCapability(true);
-    openConsentModal(json.error.consent_url);
-    $('status').textContent = 'consent requested — awaiting human approval';
+    openConsentWithPoll(json.error.consent_url, base);
     return;
   }
   const verified = res.headers.get('x-verified-agent');

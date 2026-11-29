@@ -362,7 +362,7 @@ function checkTier2RateLimit(keyFingerprint, perMinute) {
 function defaultConsentIssue(info) {
     const challenge_id = randomHexNonce(16);
     const base = info.baseUrl ?? 'https://provider.example';
-    const consent_url = `${base}/consent.html?challenge_id=${encodeURIComponent(challenge_id)}` +
+    const consent_url = `${base}/consent?challenge_id=${encodeURIComponent(challenge_id)}` +
         `&capability=${encodeURIComponent(info.capability)}` +
         `&agent_id=${encodeURIComponent(info.agentId)}`;
     return { challenge_id, consent_url, expires_in: 180 };
