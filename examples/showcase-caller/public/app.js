@@ -7,6 +7,32 @@ import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
 const CALLER_DID = "did:key:z6Mki1jqmpv3hme2i6bLVEpVkq2NYmp8cmjEZR8mdAXYh1jY";
+const RECAPTCHA_SITE_KEY = ''; // set your Google reCAPTCHA site key for bot detection (empty = dev mode)
+let captchaApiPromise = null;
+function loadCaptchaApi() {
+  if (!RECAPTCHA_SITE_KEY) return Promise.resolve(null);
+  if (window.grecaptcha) return Promise.resolve(window.grecaptcha);
+  if (captchaApiPromise) return captchaApiPromise;
+  captchaApiPromise = new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(RECAPTCHA_SITE_KEY)}`;
+    script.async = true;
+    script.onload = () => resolve(window.grecaptcha ?? null);
+    script.onerror = () => resolve(null);
+    document.head.appendChild(script);
+  });
+  return captchaApiPromise;
+}
+async function getCaptchaToken() {
+  const api = await loadCaptchaApi();
+  if (!api) return '';
+  try {
+    const t = await api.execute(RECAPTCHA_SITE_KEY, { action: 'agent_call' });
+    return typeof t === 'string' ? t : '';
+  } catch {
+    return '';
+  }
+}
 
 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
 function renderHistory() {
@@ -140,6 +166,8 @@ async function runCapability(skipConsent = false) {
   if (pendingDelegation && cap === 'checkout' && currentMode === 'tier2') {
     headers['X-Agent-Delegation'] = pendingDelegation;
   }
+  const capToken = await getCaptchaToken();
+  if (capToken) headers['X-Captcha-Token'] = capToken;
   const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(payload) });
   const text = await res.text();
   let json = null; try { json = JSON.parse(text); } catch { /* ignore */ }

@@ -60,7 +60,11 @@ async function installIdentityFetch() {
       return new Response(JSON.stringify(callerIdent), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (str.includes('google.com/recaptcha/api/siteverify')) {
-      return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      const form = typeof init?.body === 'string' ? init.body : '';
+      const token = new URLSearchParams(form).get('response') ?? '';
+      const base = { success: true, action: 'agent_call', hostname: 'tls-agent-gate-provider.vercel.app' };
+      const payload = token === 'LOW' ? { ...base, score: 0.2 } : { ...base, score: 0.9 };
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return realFetch(u, init);
   };
@@ -220,4 +224,57 @@ test('delegated checkout succeeds and payload-hash binding blocks tampering', as
   assert.equal(badRes.status, 403);
   const badBody = await badRes.json();
   assert.equal(badBody.error.code, 'ERR_DELEGATION_INVALID');
+});
+
+test('bot detection: missing captcha token is rejected when secret configured', async () => {
+  await installIdentityFetch();
+  const handler = await capHandler();
+  const old = process.env.RECAPTCHA_SECRET_KEY;
+  process.env.RECAPTCHA_SECRET_KEY = 'server-secret';
+  try {
+    const r = await buildSigned('tier1', 'search', { q: 'x' });
+    const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.equal(body.error.code, 'ERR_CAPTCHA_REQUIRED');
+  } finally {
+    if (old === undefined) delete process.env.RECAPTCHA_SECRET_KEY;
+    else process.env.RECAPTCHA_SECRET_KEY = old;
+  }
+});
+
+test('bot detection: low reCAPTCHA score is rejected', async () => {
+  await installIdentityFetch();
+  const handler = await capHandler();
+  const oldSecret = process.env.RECAPTCHA_SECRET_KEY;
+  const oldScore = process.env.RECAPTCHA_MIN_SCORE;
+  process.env.RECAPTCHA_SECRET_KEY = 'server-secret';
+  process.env.RECAPTCHA_MIN_SCORE = '0.5';
+  try {
+    const r = await buildSigned('tier1', 'search', { q: 'x' }, { 'x-captcha-token': 'LOW' });
+    const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.equal(body.error.code, 'ERR_CAPTCHA_FAILED');
+  } finally {
+    if (oldSecret === undefined) delete process.env.RECAPTCHA_SECRET_KEY;
+    else process.env.RECAPTCHA_SECRET_KEY = oldSecret;
+    if (oldScore === undefined) delete process.env.RECAPTCHA_MIN_SCORE;
+    else process.env.RECAPTCHA_MIN_SCORE = oldScore;
+  }
+});
+
+test('bot detection: valid token passes and call succeeds', async () => {
+  await installIdentityFetch();
+  const handler = await capHandler();
+  const old = process.env.RECAPTCHA_SECRET_KEY;
+  process.env.RECAPTCHA_SECRET_KEY = 'server-secret';
+  try {
+    const r = await buildSigned('tier1', 'search', { q: 'x' }, { 'x-captcha-token': 'GOOD' });
+    const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
+    assert.equal(res.status, 200);
+  } finally {
+    if (old === undefined) delete process.env.RECAPTCHA_SECRET_KEY;
+    else process.env.RECAPTCHA_SECRET_KEY = old;
+  }
 });

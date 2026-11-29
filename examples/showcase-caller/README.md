@@ -19,6 +19,10 @@ interactive human-consent delegation.
   `/api/consent/status?challenge_id=…` (fallback for mobile/web clients),
   then attaches `X-Agent-Delegation` and automatically retries,
 - `X-Agent-*` header inspection via the Trust Inspector,
+- **bot detection:** the caller loads invisible reCAPTCHA v3
+  (`RECAPTCHA_SITE_KEY` constant at top of `app.js`; empty = dev mode) and
+  attaches `X-Captcha-Token` to every capability call so the provider can gate
+  bots,
 - **caller tool-call history** in `localStorage` (tier, capability, status,
   verified, delegated).
 

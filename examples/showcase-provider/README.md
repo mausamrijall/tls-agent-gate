@@ -35,7 +35,14 @@ consent with reCAPTCHA**.
 | Var | Purpose |
 | --- | --- |
 | `RECAPTCHA_SITE_KEY` | reCAPTCHA widget on `/consent` (v2 checkbox). |
-| `RECAPTCHA_SECRET_KEY` | Server-side Google siteverify. When unset (dev) verification is bypassed. |
+| `RECAPTCHA_SECRET_KEY` | Server-side Google siteverify for both the consent page **and** the capability bot gate. When unset (dev) both are bypassed. |
+| `RECAPTCHA_MIN_SCORE` | Optional v3 threshold (default none). Tokens below this score → `403 ERR_CAPTCHA_FAILED`. |
+
+**Bot detection on capability calls:** when `RECAPTCHA_SECRET_KEY` is set, every
+`/api/agent/{capability}` call must include an `X-Captcha-Token` header
+(invisible reCAPTCHA v3, action `agent_call`, expected hostname = provider
+domain). Missing header → `403 ERR_CAPTCHA_REQUIRED`; failed/score/action/
+hostname mismatch → `403 ERR_CAPTCHA_FAILED`.
 
 ## Deploy to Vercel
 

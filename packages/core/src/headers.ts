@@ -26,6 +26,7 @@ export const HEADER_MANIFEST = 'X-Agent-Manifest';
 export const HEADER_SIGNATURE = 'X-Agent-Signature';
 export const HEADER_TOKEN = 'X-Agent-Token';
 export const HEADER_DELEGATION = 'X-Agent-Delegation';
+export const HEADER_CAPTCHA = 'X-Captcha-Token';
 export const HEADER_VERIFIED_AGENT = 'X-Verified-Agent';
 export const HEADER_VERIFIED_TIER = 'X-Verified-Tier';
 export const HEADER_EXPOSE = 'Access-Control-Expose-Headers';

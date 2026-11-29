@@ -16,7 +16,7 @@
  * The `verified` result is passed as the 4th argument to your handler and
  * the response gets `X-Verified-Agent` + `X-Agent-Manifest` headers.
  */
-import { EXPOSE_HEADERS_VALUE, HEADER_EXPOSE, HEADER_MANIFEST, HEADER_VERIFIED_AGENT, } from '../../../../core/dist/esm/index.js';
+import { EXPOSE_HEADERS_VALUE, HEADER_EXPOSE, HEADER_MANIFEST, HEADER_VERIFIED_AGENT, } from '@tls-agent-gate/core';
 import { VerificationError } from "../types.js";
 import { formatResponseManifestHeader, verifyAgentRequest } from "../verify.js";
 /** Convert a Worker `Request` into the normalized `VerifierRequest`. */

@@ -192,6 +192,32 @@ import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
 const CALLER_DID = ${JSON.stringify(callerDid)};
+const RECAPTCHA_SITE_KEY = ''; // set your Google reCAPTCHA site key for bot detection (empty = dev mode)
+let captchaApiPromise = null;
+function loadCaptchaApi() {
+  if (!RECAPTCHA_SITE_KEY) return Promise.resolve(null);
+  if (window.grecaptcha) return Promise.resolve(window.grecaptcha);
+  if (captchaApiPromise) return captchaApiPromise;
+  captchaApiPromise = new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = \`https://www.google.com/recaptcha/api.js?render=\${encodeURIComponent(RECAPTCHA_SITE_KEY)}\`;
+    script.async = true;
+    script.onload = () => resolve(window.grecaptcha ?? null);
+    script.onerror = () => resolve(null);
+    document.head.appendChild(script);
+  });
+  return captchaApiPromise;
+}
+async function getCaptchaToken() {
+  const api = await loadCaptchaApi();
+  if (!api) return '';
+  try {
+    const t = await api.execute(RECAPTCHA_SITE_KEY, { action: 'agent_call' });
+    return typeof t === 'string' ? t : '';
+  } catch {
+    return '';
+  }
+}
 
 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
 function renderHistory() {
@@ -325,6 +351,8 @@ async function runCapability(skipConsent = false) {
   if (pendingDelegation && cap === 'checkout' && currentMode === 'tier2') {
     headers['X-Agent-Delegation'] = pendingDelegation;
   }
+  const capToken = await getCaptchaToken();
+  if (capToken) headers['X-Captcha-Token'] = capToken;
   const res = await fetch(\`\${base}\${path}\`, { method: 'POST', headers, body: JSON.stringify(payload) });
   const text = await res.text();
   let json = null; try { json = JSON.parse(text); } catch { /* ignore */ }
@@ -372,6 +400,7 @@ import { MemoryNonceStore } from '../../vendor/@tls-agent-gate/verifier/dist/esm
 import { MemoryFetchCache } from '../../vendor/@tls-agent-gate/verifier/dist/esm/cache.js';
 import { createBoundedAgent } from '../../vendor/@tls-agent-gate/sdk/dist/esm/sdk.js';
 import { formatManifestHeader, randomHexNonce } from '../../vendor/@tls-agent-gate/core/dist/esm/index.js';
+import { enforceCaptchaHeader } from '../../vendor/@tls-agent-gate/verifier/dist/esm/recaptcha.js';
 
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
@@ -423,6 +452,22 @@ export default async function handler(req, context) {
         return { challenge_id, consent_url: url.toString(), expires_in: 180 };
       },
     });
+
+    // Bot detection (Google reCAPTCHA) — enforced when RECAPTCHA_SECRET_KEY set.
+    if (process.env.RECAPTCHA_SECRET_KEY) {
+      const captcha = await enforceCaptchaHeader(headers, {
+        secret: process.env.RECAPTCHA_SECRET_KEY,
+        minScore: process.env.RECAPTCHA_MIN_SCORE ? Number(process.env.RECAPTCHA_MIN_SCORE) : undefined,
+        expectedAction: 'agent_call',
+        expectedHostname: headers.host ?? 'tls-agent-gate-provider.vercel.app',
+      });
+      if (!captcha.ok) {
+        return Response.json(
+          { error: { code: captcha.reason === 'missing-token' ? 'ERR_CAPTCHA_REQUIRED' : 'ERR_CAPTCHA_FAILED', message: `Bot check failed (${captcha.reason})` } },
+          { status: 403, headers: { 'access-control-allow-origin': '*' } },
+        );
+      }
+    }
 
     const agent = await createBoundedAgent({
       agentId: 'showcase-provider', manifest: { schemaVersion: 'agent-manifest-v1', name: 'Showcase Provider', capabilities: Object.keys(CAP_EXECUTORS).map((id) => ({ id, name: id })) },

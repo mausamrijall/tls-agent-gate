@@ -218,6 +218,12 @@ agent-tls-gate-signature-v1
 - **Tier 1 — Domain-Anchored Agents (`https://…`):** existing flow; verified via
   `/.well-known/agent-identity.json` over TLS; may execute read and write
   capabilities permitted by manifest policy.
+- **Bot detection (optional):** when the provider configures
+  `RECAPTCHA_SECRET_KEY`, every `/api/agent/{capability}` call must carry an
+  `X-Captcha-Token` (invisible reCAPTCHA v3, action `agent_call`); missing →
+  `403 ERR_CAPTCHA_REQUIRED`, low score/action/hostname mismatch →
+  `403 ERR_CAPTCHA_FAILED`. The `/consent` page additionally uses a v2
+  checkbox to prove the approver is human.
 - **Tier 2 — Domainless Personal Agents (`did:key:…`):** self-certifying
   Ed25519 public-key identity for agents without a domain/TLS certificate.
   - Read-only capabilities (`search`, `quote`, `summarize`) are allowed
