@@ -226,11 +226,13 @@ test('delegated checkout succeeds and payload-hash binding blocks tampering', as
   assert.equal(badBody.error.code, 'ERR_DELEGATION_INVALID');
 });
 
-test('bot detection: missing captcha token is rejected when secret configured', async () => {
+test('bot detection: missing captcha token is rejected when gate + secret configured', async () => {
   await installIdentityFetch();
   const handler = await capHandler();
   const old = process.env.RECAPTCHA_SECRET_KEY;
+  const oldGate = process.env.RECAPTCHA_GATE;
   process.env.RECAPTCHA_SECRET_KEY = 'server-secret';
+  process.env.RECAPTCHA_GATE = '1';
   try {
     const r = await buildSigned('tier1', 'search', { q: 'x' });
     const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
@@ -240,6 +242,8 @@ test('bot detection: missing captcha token is rejected when secret configured', 
   } finally {
     if (old === undefined) delete process.env.RECAPTCHA_SECRET_KEY;
     else process.env.RECAPTCHA_SECRET_KEY = old;
+    if (oldGate === undefined) delete process.env.RECAPTCHA_GATE;
+    else process.env.RECAPTCHA_GATE = oldGate;
   }
 });
 
@@ -248,8 +252,10 @@ test('bot detection: low reCAPTCHA score is rejected', async () => {
   const handler = await capHandler();
   const oldSecret = process.env.RECAPTCHA_SECRET_KEY;
   const oldScore = process.env.RECAPTCHA_MIN_SCORE;
+  const oldGate = process.env.RECAPTCHA_GATE;
   process.env.RECAPTCHA_SECRET_KEY = 'server-secret';
   process.env.RECAPTCHA_MIN_SCORE = '0.5';
+  process.env.RECAPTCHA_GATE = '1';
   try {
     const r = await buildSigned('tier1', 'search', { q: 'x' }, { 'x-captcha-token': 'LOW' });
     const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
@@ -261,6 +267,8 @@ test('bot detection: low reCAPTCHA score is rejected', async () => {
     else process.env.RECAPTCHA_SECRET_KEY = oldSecret;
     if (oldScore === undefined) delete process.env.RECAPTCHA_MIN_SCORE;
     else process.env.RECAPTCHA_MIN_SCORE = oldScore;
+    if (oldGate === undefined) delete process.env.RECAPTCHA_GATE;
+    else process.env.RECAPTCHA_GATE = oldGate;
   }
 });
 
@@ -268,7 +276,9 @@ test('bot detection: valid token passes and call succeeds', async () => {
   await installIdentityFetch();
   const handler = await capHandler();
   const old = process.env.RECAPTCHA_SECRET_KEY;
+  const oldGate = process.env.RECAPTCHA_GATE;
   process.env.RECAPTCHA_SECRET_KEY = 'server-secret';
+  process.env.RECAPTCHA_GATE = '1';
   try {
     const r = await buildSigned('tier1', 'search', { q: 'x' }, { 'x-captcha-token': 'GOOD' });
     const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
@@ -276,5 +286,7 @@ test('bot detection: valid token passes and call succeeds', async () => {
   } finally {
     if (old === undefined) delete process.env.RECAPTCHA_SECRET_KEY;
     else process.env.RECAPTCHA_SECRET_KEY = old;
+    if (oldGate === undefined) delete process.env.RECAPTCHA_GATE;
+    else process.env.RECAPTCHA_GATE = oldGate;
   }
 });

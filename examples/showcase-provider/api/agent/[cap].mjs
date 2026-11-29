@@ -57,8 +57,9 @@ export default async function handler(req, context) {
       },
     });
 
-    // Bot detection (Google reCAPTCHA) — enforced when RECAPTCHA_SECRET_KEY set.
-    if (process.env.RECAPTCHA_SECRET_KEY) {
+    // Bot detection (Google reCAPTCHA v3) — opt-in via RECAPTCHA_GATE=1
+    // plus RECAPTCHA_SECRET_KEY. (v2 keys power the consent page only.)
+    if (process.env.RECAPTCHA_GATE === '1' && process.env.RECAPTCHA_SECRET_KEY) {
       const captcha = await enforceCaptchaHeader(headers, {
         secret: process.env.RECAPTCHA_SECRET_KEY,
         minScore: process.env.RECAPTCHA_MIN_SCORE ? Number(process.env.RECAPTCHA_MIN_SCORE) : undefined,

@@ -50,7 +50,9 @@ export async function enforceCaptchaHeader(headers, options = {}) {
     if (typeof options.minScore === 'number' && typeof detail.score === 'number' && detail.score < options.minScore) {
         return { ok: false, reason: 'low-score', raw: detail };
     }
-    if (options.expectedAction !== undefined && detail.action !== options.expectedAction) {
+    // v2 checkbox tokens do not carry `action`; only enforce when the token
+    // actually reports an action (i.e. v3 secret tokens).
+    if (options.expectedAction !== undefined && typeof detail.action === 'string' && detail.action !== options.expectedAction) {
         return { ok: false, reason: 'action-mismatch', raw: detail };
     }
     if (options.expectedHostname !== undefined && typeof detail.hostname === 'string') {
