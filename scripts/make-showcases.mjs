@@ -650,7 +650,7 @@ writeFileSync(join(PROVIDER_DIR, 'vercel.json'), JSON.stringify({ version: 2, re
 writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Authorize Agent — Merchant Consent</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; script-src 'self' https://www.google.com https://www.gstatic.com; img-src 'self' https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-ancestors 'none'; frame-src https://www.google.com https://www.gstatic.com; script-src 'self' https://www.google.com https://www.gstatic.com; img-src 'self' https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'">
 <style>
  body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
  .wrap{max-width:480px;margin:40px auto;padding:0 20px}

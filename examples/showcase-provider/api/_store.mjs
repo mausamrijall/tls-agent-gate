@@ -86,6 +86,55 @@ export async function appendToolCall(entry) {
   if (LOCAL.length > MAX_LOCAL) LOCAL.shift();
 }
 
+const CONSENT_LOCAL = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
+
+/** Persist a consent challenge (cross-instance when Supabase configured). */
+export async function setConsentChallenge(ctx) {
+  if (SB_ENABLED) {
+    try {
+      await fetch(`${SB_URL}/rest/v1/consent_challenges`, {
+        method: 'POST',
+        headers: {
+          apikey: SB_KEY,
+          authorization: `Bearer ${SB_KEY}`,
+          'content-type': 'application/json',
+          prefer: 'return=minimal',
+        },
+        body: JSON.stringify({
+          challenge_id: ctx.challenge_id,
+          capability: ctx.capability,
+          agent_id: ctx.agent_id,
+          payload_sha256: ctx.payload_sha256,
+          summary: ctx.summary,
+        }),
+      });
+    } catch {
+      /* fall through to local */
+    }
+  }
+  CONSENT_LOCAL.set(ctx.challenge_id, ctx);
+}
+
+/** Read a consent challenge (Supabase first, local fallback). */
+export async function getConsentChallenge(challengeId) {
+  if (SB_ENABLED) {
+    try {
+      const q = `${SB_URL}/rest/v1/consent_challenges?select=*&challenge_id=eq.${encodeURIComponent(challengeId)}&limit=1`;
+      const res = await fetch(q, { headers: { apikey: SB_KEY, authorization: `Bearer ${SB_KEY}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length) {
+          const r = rows[0];
+          return { challenge_id: r.challenge_id, capability: r.capability, agent_id: r.agent_id, payload_sha256: r.payload_sha256, summary: r.summary };
+        }
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  return CONSENT_LOCAL.get(challengeId) ?? null;
+}
+
 /** Read the tool-call list (newest first). */
 export async function listToolCalls() {
   if (SB_ENABLED) {

@@ -5,7 +5,7 @@ import { MemoryFetchCache } from '../../vendor/@tls-agent-gate/verifier/dist/esm
 import { createBoundedAgent } from '../../vendor/@tls-agent-gate/sdk/dist/esm/sdk.js';
 import { formatManifestHeader, randomHexNonce } from '../../vendor/@tls-agent-gate/core/dist/esm/index.js';
 import { enforceCaptchaHeader } from '../../vendor/@tls-agent-gate/verifier/dist/esm/recaptcha.js';
-import { appendToolCall, listToolCalls } from '../../api/_store.mjs';
+import { appendToolCall, listToolCalls, setConsentChallenge } from '../../api/_store.mjs';
 
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
@@ -119,11 +119,12 @@ async function handle(req, context) {
   } catch (err) {
     if (err instanceof VerificationError) {
       if (err.code === 'CONSENT_REQUIRED' && err.details?.challenge_id) {
-        // Store context for the merchant consent page.
+        // Store context for the merchant consent page (persistent via Supabase).
         const bodyText = new TextDecoder().decode(body);
         let parsed = {};
         try { parsed = body.length ? JSON.parse(bodyText) : {}; } catch { /* ignore */ }
-        consentCtx.set(err.details.challenge_id, {
+        await setConsentChallenge({
+          challenge_id: err.details.challenge_id,
           capability: cap,
           agent_id: err.details.agent_id ?? headers['x-agent-identity'] ?? '',
           payload_sha256: err.details.payload_sha256 ?? '',
