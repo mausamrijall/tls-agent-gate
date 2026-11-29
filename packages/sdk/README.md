@@ -102,6 +102,40 @@ console.log(agent.auditTrail());
 console.log(await agent.verifyAuditTrail());      // true when the chain is intact
 ```
 
+## Strict server-side adoption (keys never in the browser)
+
+For production, keep the caller's private key server-side. The SDK ships
+`createServerAgentClient` + `executeCapability` for Node/CMS endpoints:
+
+```ts
+import { createServerAgentClient } from '@tls-agent-gate/sdk';
+
+const client = await createServerAgentClient({
+  identityUrl: 'https://site-a.example/.well-known/agent-identity.json',
+  manifestUrl: 'https://site-a.example/agent-manifest.json',
+  privateKeyJwk: JSON.parse(process.env.SITE_A_PRIVATE_KEY_JWK!), // server secret
+});
+
+// LLM/tool layer calls this — it never sees keys or signatures:
+const res = await client.executeCapability({
+  capability: 'quote',
+  url: 'https://site-b.example/api/agent/quote',
+  payload: { topic: 'agents' },
+});
+
+// Tier 2 human-consent retries:
+const res2 = await client.executeCapability({
+  capability: 'checkout',
+  url: 'https://site-b.example/api/agent/checkout',
+  payload: { item: 'widget', amount: 19 },
+  delegationToken, // from /consent approval
+});
+```
+
+Requirements: host the matching public key at
+`https://site-a.example/.well-known/agent-identity.json` so Site B's verifier
+can resolve it (`tls-agent-gate keygen --domain site-a.example`).
+
 ## React / SPA adoption (simple functions)
 
 For a React app you don't need the full bounded-agent plumbing — use the
