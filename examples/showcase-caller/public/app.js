@@ -6,7 +6,7 @@ import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
 
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
-const CALLER_DID = "did:key:z6Mkoin1CyLNRCdeaHihAwcP8d59rJDJXjQ7rXAkFWvisHZJ";
+const CALLER_DID = "did:key:z6Mki1jqmpv3hme2i6bLVEpVkq2NYmp8cmjEZR8mdAXYh1jY";
 
 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
 function renderHistory() {

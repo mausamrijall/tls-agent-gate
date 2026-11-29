@@ -32,8 +32,8 @@ import {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROV = join(ROOT, 'examples', 'showcase-provider');
 const CALLER = join(ROOT, 'examples', 'showcase-caller');
-const PROVIDER_ORIGIN = 'https://showcase-provider.vercel.app';
-const CALLER_URL = 'https://caller-showcase.vercel.app/.well-known/agent-identity.json';
+const PROVIDER_ORIGIN = 'https://tls-agent-gate-provider.vercel.app';
+const CALLER_URL = 'https://tls-agent-gate-caller.vercel.app/.well-known/agent-identity.json';
 
 const load = async (rel) => import(pathToFileURL(join(PROV, rel)).href);
 const capHandler = () => load('api/agent/[cap].mjs').then((m) => m.default);
@@ -84,7 +84,7 @@ async function buildSigned(mode, cap, bodyObj, extraHeaders = {}) {
   const priv = await importPrivateKeyFromJwk(callerKey);
   const sig = await signCanonical(priv, canonical);
   const headers = {
-    host: 'showcase-provider.vercel.app',
+    host: 'tls-agent-gate-provider.vercel.app',
     'x-agent-identity': mode === 'tier1' ? CALLER_URL : callerDid,
     'x-agent-signature': formatSignatureHeader({ keyid: callerKid, alg: 'ed25519', created: String(created), nonce, sig }),
     ...extraHeaders,
@@ -105,7 +105,7 @@ test('public discovery: manifest is readable at both paths and marks checkout co
 test('unauthenticated capability request is rejected (401)', async () => {
   await installIdentityFetch();
   const handler = await capHandler();
-  const res = await handler(new Request(`${PROVIDER_ORIGIN}/api/agent/search`, { method: 'POST', body: '{}', headers: { host: 'showcase-provider.vercel.app' } }), { params: { cap: 'search' } });
+  const res = await handler(new Request(`${PROVIDER_ORIGIN}/api/agent/search`, { method: 'POST', body: '{}', headers: { host: 'tls-agent-gate-provider.vercel.app' } }), { params: { cap: 'search' } });
   assert.equal(res.status, 401);
   const body = await res.json();
   assert.equal(body.error.code, 'ERR_MISSING_IDENTITY_HEADER');
@@ -116,7 +116,7 @@ test('Tier 1 signed read is allowed', async () => {
   const r = await buildSigned('tier1', 'search', { q: 'agents' });
   const res = await handler(new Request(r.url, { method: 'POST', headers: new Headers(r.headers), body: r.body }), { params: { cap: 'search' } });
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get('x-verified-agent'), 'caller-showcase.vercel.app');
+  assert.equal(res.headers.get('x-verified-agent'), 'tls-agent-gate-caller.vercel.app');
 });
 
 test('Tier 2 (did:key) read is allowed without consent', async () => {

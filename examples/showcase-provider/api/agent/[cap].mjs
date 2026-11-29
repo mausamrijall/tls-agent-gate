@@ -10,7 +10,7 @@ const fetchCache = new MemoryFetchCache();
 const toolCalls = globalThis.__showcaseToolCalls ?? (globalThis.__showcaseToolCalls = []);
 const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
-const ENTRY = 'https://showcase-provider.vercel.app';
+const ENTRY = 'https://tls-agent-gate-provider.vercel.app';
 
 const CAP_EXECUTORS = {
   search: (args) => ({ hits: [ `result for "${args.q}"`, 'another hit' ] }),
