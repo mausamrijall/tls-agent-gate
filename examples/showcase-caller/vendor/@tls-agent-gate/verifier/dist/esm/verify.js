@@ -12,7 +12,7 @@
  *   8. enforce the dev-key allowlist for private origins
  *   9. optionally check the manifest SHA-256 / capabilities
  */
-import { buildCanonicalPayload, decodeDidKey, formatManifestHeader, HEADER_IDENTITY, HEADER_MANIFEST, HEADER_SIGNATURE, HEADER_TOKEN, HEADER_DELEGATION, importPublicKeyFromJwk, isDidKey, parseIdentityHeader, parseManifestHeader, parseSignatureHeader, randomHexNonce, sha256Hex, thumbprintOfJwk, utf8Encode, validateIdentityDocument, validateManifest, verifyCanonical, verifyCapabilityToken, verifyDelegationToken, } from '@tls-agent-gate/core';
+import { buildCanonicalPayload, decodeDidKey, formatManifestHeader, HEADER_IDENTITY, HEADER_MANIFEST, HEADER_SIGNATURE, HEADER_TOKEN, HEADER_DELEGATION, importPublicKeyFromJwk, isDidKey, parseIdentityHeader, parseManifestHeader, parseSignatureHeader, randomHexNonce, sha256Hex, thumbprintOfJwk, utf8Encode, validateIdentityDocument, validateManifest, verifyCanonical, verifyCapabilityToken, verifyDelegationToken, } from '../../../core/dist/esm/index.js';
 import { MemoryFetchCache } from "./cache.js";
 import { isPrivateOrLoopbackHost } from "./hostPolicy.js";
 import { fetchWithCache } from "./net.js";

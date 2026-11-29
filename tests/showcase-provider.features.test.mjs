@@ -36,9 +36,9 @@ const PROVIDER_ORIGIN = 'https://democtnepal.ctnepal.com';
 const CALLER_URL = 'https://tls-agent-gate-caller.vercel.app/.well-known/agent-identity.json';
 
 const load = async (rel) => import(pathToFileURL(join(PROV, rel)).href);
-const capHandler = () => load('api/agent/[cap].mjs').then((m) => m.default);
-const consentVerify = () => load('api/consent/verify.mjs').then((m) => m.default);
-const consentStatus = () => load('api/consent/status.mjs').then((m) => m.default);
+const capHandler = () => load('api/agent/[cap].mjs').then((m) => m.POST);
+const consentVerify = () => load('api/consent/verify.mjs').then((m) => m.POST);
+const consentStatus = () => load('api/consent/status.mjs').then((m) => m.GET);
 
 let callerKey;
 let callerKid;

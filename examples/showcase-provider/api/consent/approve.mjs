@@ -1,2 +1,2 @@
-import handler from './verify.mjs';
-export default handler;
+import { POST } from './verify.mjs';
+export { POST };

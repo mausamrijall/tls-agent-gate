@@ -423,12 +423,19 @@ const CAP_SCHEMAS = {
 };
 const PROTECTED = ['checkout'];
 
-export default async function handler(req, context) {
-  const cap = context?.params?.cap ?? 'search';
+async function handle(req, context) {
+  const parsedCap = context?.params?.cap;
+  const urlObj0 = new URL(req.url, 'https://x');
+  const pathCap = urlObj0.pathname.split('/').pop() ?? '';
+  const cap = (parsedCap && parsedCap !== 'index') ? parsedCap : (pathCap || 'search');
   const headers = {};
   for (const [k, v] of req.headers.entries()) headers[k.toLowerCase()] = v;
   const origin = headers.host ? \`https://\${headers.host}\` : ENTRY;
-  const url = new URL(req.url, origin).toString();
+  const urlObj = new URL(req.url, origin);
+  // Vercel appends the dynamic segment as ?cap=<capability> — strip it so
+  // the signed canonical (path+query) matches what the caller signed.
+  urlObj.searchParams.delete('cap');
+  const url = urlObj.toString();
   const body = await req.arrayBuffer().then((b) => new Uint8Array(b));
 
   try {
@@ -464,7 +471,7 @@ export default async function handler(req, context) {
       });
       if (!captcha.ok) {
         return Response.json(
-          { error: { code: captcha.reason === 'missing-token' ? 'ERR_CAPTCHA_REQUIRED' : 'ERR_CAPTCHA_FAILED', message: `Bot check failed (${captcha.reason})` } },
+          { error: { code: captcha.reason === 'missing-token' ? 'ERR_CAPTCHA_REQUIRED' : 'ERR_CAPTCHA_FAILED', message: \`Bot check failed (\${captcha.reason})\` } },
           { status: 403, headers: { 'access-control-allow-origin': '*' } },
         );
       }
@@ -526,12 +533,14 @@ export default async function handler(req, context) {
     return Response.json({ error: { code: 'ERR_INTERNAL', message: 'Internal error' } }, { status: 500, headers: { 'access-control-allow-origin': '*' } });
   }
 }
+export const POST = handle;
+export const GET = handle;
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'agent', '[cap].mjs'), apiAgent);
 
 // Consent info (human-readable summary) + approve (mints delegation token).
 const apiConsentInfo = `const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
-export default async function handler(req) {
+export async function GET(req) {
   const url = new URL(req.url, 'https://x');
   const challenge_id = url.searchParams.get('challenge_id') ?? '';
   const ctx = consentCtx.get(challenge_id);
@@ -550,7 +559,7 @@ const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseCons
 const consentStatus = globalThis.__showcaseConsentStatus ?? (globalThis.__showcaseConsentStatus = new Map());
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
 function cors(headers = {}) { return { 'access-control-allow-origin': '*', ...headers }; }
-export default async function handler(req) {
+export async function GET(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors({ 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'content-type' }) });
   let parsed = {};
   try { parsed = await req.json(); } catch { /* ignore */ }
@@ -575,7 +584,7 @@ export default async function handler(req) {
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'verify.mjs'), apiConsentVerify);
 
 const apiConsentStatus = `const consentStatus = globalThis.__showcaseConsentStatus ?? (globalThis.__showcaseConsentStatus = new Map());
-export default async function handler(req) {
+export async function GET(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,OPTIONS' } });
   const url = new URL(req.url, 'https://x');
   const challenge_id = url.searchParams.get('challenge_id') ?? '';
@@ -589,13 +598,13 @@ export default async function handler(req) {
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'status.mjs'), apiConsentStatus);
 
 // Backward-compatible alias.
-const apiConsentApprove = `import handler from './verify.mjs';
-export default handler;
+const apiConsentApprove = `import { POST } from './verify.mjs';
+export { POST };
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'approve.mjs'), apiConsentApprove);
 
 const apiToolCalls = `const toolCalls = globalThis.__showcaseToolCalls ?? (globalThis.__showcaseToolCalls = []);
-export default async function handler(req) {
+export async function GET(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,OPTIONS' } });
   return Response.json(toolCalls, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
 }

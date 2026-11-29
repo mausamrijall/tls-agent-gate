@@ -1,5 +1,5 @@
 const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
-export default async function handler(req) {
+export async function GET(req) {
   const url = new URL(req.url, 'https://x');
   const challenge_id = url.searchParams.get('challenge_id') ?? '';
   const ctx = consentCtx.get(challenge_id);

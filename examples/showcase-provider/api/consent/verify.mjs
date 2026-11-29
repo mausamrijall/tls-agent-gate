@@ -4,7 +4,7 @@ const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseCons
 const consentStatus = globalThis.__showcaseConsentStatus ?? (globalThis.__showcaseConsentStatus = new Map());
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
 function cors(headers = {}) { return { 'access-control-allow-origin': '*', ...headers }; }
-export default async function handler(req) {
+export async function POST(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors({ 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'content-type' }) });
   let parsed = {};
   try { parsed = await req.json(); } catch { /* ignore */ }

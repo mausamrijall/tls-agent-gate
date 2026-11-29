@@ -27,12 +27,19 @@ const CAP_SCHEMAS = {
 };
 const PROTECTED = ['checkout'];
 
-export default async function handler(req, context) {
-  const cap = context?.params?.cap ?? 'search';
+async function handle(req, context) {
+  const parsedCap = context?.params?.cap;
+  const urlObj0 = new URL(req.url, 'https://x');
+  const pathCap = urlObj0.pathname.split('/').pop() ?? '';
+  const cap = (parsedCap && parsedCap !== 'index') ? parsedCap : (pathCap || 'search');
   const headers = {};
   for (const [k, v] of req.headers.entries()) headers[k.toLowerCase()] = v;
   const origin = headers.host ? `https://${headers.host}` : ENTRY;
-  const url = new URL(req.url, origin).toString();
+  const urlObj = new URL(req.url, origin);
+  // Vercel appends the dynamic segment as ?cap=<capability> — strip it so
+  // the signed canonical (path+query) matches what the caller signed.
+  urlObj.searchParams.delete('cap');
+  const url = urlObj.toString();
   const body = await req.arrayBuffer().then((b) => new Uint8Array(b));
 
   try {
@@ -124,9 +131,12 @@ export default async function handler(req, context) {
           headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'X-Agent-Identity, X-Agent-Manifest, X-Verified-Agent, X-Verified-Tier' },
         });
       }
-      return Response.json({ error: { code: err.code, message: err.message } }, { status: err.statusCode, headers: { 'access-control-allow-origin': '*' } });
+      return Response.json({ error: { code: err.code, message: err.message, diag: { url, method: req.method, host: headers.host ?? null } } }, { status: err.statusCode, headers: { 'access-control-allow-origin': '*' } });
     }
     console.error('[showcase-provider] verify error', err);
     return Response.json({ error: { code: 'ERR_INTERNAL', message: 'Internal error' } }, { status: 500, headers: { 'access-control-allow-origin': '*' } });
   }
 }
+
+export const POST = handle;
+export const GET = handle;

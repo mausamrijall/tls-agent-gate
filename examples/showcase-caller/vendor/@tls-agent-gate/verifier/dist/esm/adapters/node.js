@@ -13,7 +13,7 @@
  * (or `connect.raw()`) BEFORE this middleware. If you use `express.json()`
  * the parsed object is not byte-identical to what was signed.
  */
-import { EXPOSE_HEADERS_VALUE, HEADER_EXPOSE, HEADER_MANIFEST, HEADER_VERIFIED_AGENT, } from '@tls-agent-gate/core';
+import { EXPOSE_HEADERS_VALUE, HEADER_EXPOSE, HEADER_MANIFEST, HEADER_VERIFIED_AGENT, } from '../../../../core/dist/esm/index.js';
 import { VerificationError, VerificationErrorCode, } from "../types.js";
 import { formatResponseManifestHeader, verifyAgentRequest } from "../verify.js";
 function convertHeaders(headers) {
