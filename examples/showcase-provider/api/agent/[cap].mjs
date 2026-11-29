@@ -5,10 +5,10 @@ import { MemoryFetchCache } from '../../vendor/@tls-agent-gate/verifier/dist/esm
 import { createBoundedAgent } from '../../vendor/@tls-agent-gate/sdk/dist/esm/sdk.js';
 import { formatManifestHeader, randomHexNonce } from '../../vendor/@tls-agent-gate/core/dist/esm/index.js';
 import { enforceCaptchaHeader } from '../../vendor/@tls-agent-gate/verifier/dist/esm/recaptcha.js';
+import { kvAppend, kvList } from '../../api/_kv.mjs';
 
 const nonceStore = new MemoryNonceStore();
 const fetchCache = new MemoryFetchCache();
-const toolCalls = globalThis.__showcaseToolCalls ?? (globalThis.__showcaseToolCalls = []);
 const consentCtx = globalThis.__showcaseConsentCtx ?? (globalThis.__showcaseConsentCtx = new Map());
 const DELEGATION_SECRET = 'showcase-provider-delegation-secret';
 const ENTRY = 'https://democtnepal.ctnepal.com';
@@ -97,14 +97,15 @@ async function handle(req, context) {
 
     const tier = result.tier ?? 1;
     const delegated = result.delegated ?? false;
-    toolCalls.push({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+    await kvAppend({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+    const currentLog = await kvList();
 
     // Persist consent context for the merchant consent page (Tier 2 checkout).
     if (tier === 2 && cap === 'checkout' && !delegated) {
       consentCtx.set(result.keyId, { capability: cap, agent_id: result.didKey, payload_sha256: '', summary: `${parsed.item} — $${parsed.amount}` });
     }
 
-    const answer = { verifiedDomain: result.domain, capability: cap, tier, ...(executed.value ?? {}) };
+    const answer = { verifiedDomain: result.domain, capability: cap, tier, toolcallsLen: currentLog.length, ...(executed.value ?? {}) };
     const respHeaders = {
       'content-type': 'application/json',
       'x-verified-agent': result.domain,

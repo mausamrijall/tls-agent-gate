@@ -493,14 +493,15 @@ async function handle(req, context) {
 
     const tier = result.tier ?? 1;
     const delegated = result.delegated ?? false;
-    toolCalls.push({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+    await kvAppend({ at: new Date().toISOString(), callerDomain: result.domain, identity: result.didKey ?? result.identityUrl, capability: cap, kid: result.keyId, authMethod: result.authMethod, tier, delegated, decision: 'allowed', executed: true });
+    const currentLog = await kvList();
 
     // Persist consent context for the merchant consent page (Tier 2 checkout).
     if (tier === 2 && cap === 'checkout' && !delegated) {
       consentCtx.set(result.keyId, { capability: cap, agent_id: result.didKey, payload_sha256: '', summary: \`\${parsed.item} — $\${parsed.amount}\` });
     }
 
-    const answer = { verifiedDomain: result.domain, capability: cap, tier, ...(executed.value ?? {}) };
+    const answer = { verifiedDomain: result.domain, capability: cap, tier, toolcallsLen: currentLog.length, ...(executed.value ?? {}) };
     const respHeaders = {
       'content-type': 'application/json',
       'x-verified-agent': result.domain,
@@ -603,10 +604,12 @@ export { POST };
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'consent', 'approve.mjs'), apiConsentApprove);
 
-const apiToolCalls = `const toolCalls = globalThis.__showcaseToolCalls ?? (globalThis.__showcaseToolCalls = []);
+const apiToolCalls = `import { kvList } from './_kv.mjs';
+
 export async function GET(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,OPTIONS' } });
-  return Response.json(toolCalls, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+  const list = await kvList();
+  return Response.json(list, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
 }
 `;
 writeFileSync(join(PROVIDER_DIR, 'api', 'toolcalls.mjs'), apiToolCalls);
