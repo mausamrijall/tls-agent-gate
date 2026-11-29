@@ -1,6 +1,11 @@
 node_modules/
 dist/
 dist-test/
+# But keep the vendored builds that the Vercel showcases rely on.
+!examples/showcase-*/vendor/
+!examples/showcase-*/vendor/**/
+!examples/showcase-*/vendor/@tls-agent-gate/**/dist/
+!examples/showcase-*/vendor/@tls-agent-gate/**/dist/**
 *.tsbuildinfo
 *.log
 .DS_Store

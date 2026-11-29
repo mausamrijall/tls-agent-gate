@@ -1,0 +1,14 @@
+{
+  "name": "showcase-provider",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vercel serverless landing (agent provider) for the tls-agent-gate showcase.",
+  "scripts": {
+    "start": "node server.js",
+    "build": "echo serverless"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

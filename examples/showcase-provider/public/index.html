@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Provider Showcase — tls-agent-gate</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#f6f8fa;color:#0f172a}
+ header{background:#7f1d1d;color:#fff;padding:20px 28px}
+ main{max-width:860px;margin:24px auto;padding:0 20px}
+ .card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px}
+ code{background:#f1f5f9;padding:2px 6px;border-radius:6px}
+ pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:auto;font-size:12px;max-height:320px}
+ .muted{color:#64748b;font-size:13px}
+</style></head><body>
+<header><h1>Provider Showcase</h1><p>Passive capability provider — verifies signed caller requests and executes dummy capabilities (search / quote / summarize).</p></header>
+<main>
+ <section class="card"><h2>Declared dummy capabilities</h2><p class="muted">search · quote · summarize — all executed through a bounded, deny-by-default agent.</p></section>
+ <section class="card"><h2>Incoming verified caller tool calls</h2><pre id="log">loading…</pre></section>
+</main>
+<script type="module">
+const log = document.getElementById('log');
+async function refresh() {
+  try { const r = await fetch('/api/toolcalls'); const j = await r.json(); log.textContent = j.length ? j.map((t) => `[${t.at}] ${t.callerDomain} → ${t.capability} (auth=${t.authMethod})`).join('\n') : '(none yet)'; }
+  catch { log.textContent = '(unavailable)'; }
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body></html>

@@ -1,0 +1,11 @@
+{
+  "name": "showcase-caller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vercel static landing (caller) for the tls-agent-gate showcase.",
+  "scripts": {
+    "start": "node server.js",
+    "build": "echo static"
+  }
+}

@@ -39,6 +39,24 @@ Profile 0.2** model.
 | `packages/cli` | `tls-agent-gate` CLI: `keygen`, `validate`, `probe`. |
 | `examples/site-a-provider` | **Passive capability provider** — holds no autonomous agent loop; publishes its identity/manifest and exposes protected capability endpoints behind the verifier (unsigned/untrusted callers get `401/403`). |
 | `examples/site-b-requester` | **Active agent requester** — initiates every capability request with signed `X-Agent-*` headers, gets verified by Site A, and completes the capability flow. |
+| `examples/showcase-caller` | **Vercel-ready showcase** (caller landing): configurable agent, dummy ` search`/`quote`/`summarize` calls signed via the bounded SDK, local tool-call history. Static; deploy `public/`. |
+| `examples/showcase-provider` | **Vercel-ready showcase** (agent landing): serverless `api/agent/[cap]` verification + dummy capability execution, `api/toolcalls` log of verified caller tool calls. |
+
+### Deploying the showcases to Vercel (separate domains)
+
+Both folders are self-contained (vendor the built packages; no monorepo
+resolution required):
+
+```bash
+vercel --cwd examples/showcase-caller     # static caller landing (outputDirectory: public)
+vercel --cwd examples/showcase-provider   # serverless provider API + landing
+```
+
+Replace the placeholder domains in each `public/.well-known/agent-identity.json`
+with the real deployed domains (and regenerate the demo keys via
+`tls-agent-gate keygen --domain <domain>` — the shipped `dev-key.json` is a
+showcase-only private key). Then set the caller's provider URL to the provider
+domain.
 
 ## Quick start
 

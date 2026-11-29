@@ -1,0 +1,11 @@
+{
+  "key_ops": [
+    "sign"
+  ],
+  "ext": true,
+  "alg": "Ed25519",
+  "kty": "OKP",
+  "crv": "Ed25519",
+  "x": "4GJkYdPjS3FGi8OZVOxcpLuOhssC7samoS6vRYGWaBY",
+  "d": "Xu6dAJ7iUwzcCbLIl9_rzuc_UIOtjfnuuUDyDtWQkww"
+}
