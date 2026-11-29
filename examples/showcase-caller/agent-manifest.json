@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "agent-manifest-v1",
+  "agent": "https://tls-agent-gate-caller.vercel.app/agent",
+  "name": "Showcase Caller",
+  "description": "Dummy caller landing for the agent showcase.",
+  "version": "1.0.0",
+  "capabilities": [
+    {
+      "id": "search",
+      "name": "Search",
+      "description": "Dummy full-text search.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "quote",
+      "name": "Quote",
+      "description": "Return a canned quote.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "summarize",
+      "name": "Summarize",
+      "description": "Dummy summarizer.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "checkout",
+      "name": "Checkout",
+      "description": "Dummy purchase action — requires human consent + reCAPTCHA for Tier 2 agents.",
+      "requires_human_consent_for_tier2": true,
+      "requires_recaptcha": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "item",
+          "amount"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

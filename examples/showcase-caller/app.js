@@ -1,8 +1,9 @@
 
 import {
   AgentRuntime, PromptConsentGate, TrustInspector,
-} from '/vendor/@tls-agent-gate/browser/index.js';
-import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
+  clearLlmConfig, configureLlm, loadLlmConfig, saveLlmConfig,
+} from './vendor/@tls-agent-gate/browser/index.js';
+import { createBoundedAgent } from './vendor/@tls-agent-gate/sdk/index.js';
 
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
@@ -185,6 +186,62 @@ async function runCapability(skipConsent = false) {
 }
 
 $('run').addEventListener('click', () => runCapability());
+
+// ---- Optional LLM / BYOK config (user-supported, sessionStorage only) ----
+const LLM_PROVIDER = $('llm-provider');
+const LLM_MODEL = $('llm-model');
+const LLM_KEY = $('llm-key');
+const LLM_PROMPT = $('llm-prompt');
+const LLM_OUTPUT = $('llm-output');
+
+function populateLlm() {
+  const cfg = loadLlmConfig();
+  if (!cfg) return;
+  LLM_PROVIDER.value = cfg.provider;
+  LLM_MODEL.value = cfg.model;
+  LLM_KEY.value = cfg.apiKey ?? '';
+}
+$('llm-save').addEventListener('click', () => {
+  saveLlmConfig({ provider: LLM_PROVIDER.value, model: LLM_MODEL.value.trim(), apiKey: LLM_KEY.value.trim() });
+  LLM_OUTPUT.textContent = 'Saved to sessionStorage (this tab only).';
+});
+$('llm-clear').addEventListener('click', () => {
+  clearLlmConfig();
+  LLM_KEY.value = '';
+  LLM_OUTPUT.textContent = 'Cleared.';
+});
+$('llm-run').addEventListener('click', async () => {
+  const cfg = loadLlmConfig();
+  if (!cfg || !cfg.apiKey) {
+    LLM_OUTPUT.textContent = 'No API key configured — save one first.';
+    return;
+  }
+  LLM_OUTPUT.textContent = 'completing…';
+  try {
+    const llm = configureLlm(cfg, window.__inspector);
+    const { text } = await llm.complete(LLM_PROMPT.value.trim() || 'Hello');
+    LLM_OUTPUT.textContent = text;
+    // Bridge: use the LLM output as input to a signed tool call.
+    const base = $('provider-url').value.trim().replace(/\/$/, '');
+    const tool = await bounded.callAgent(
+      { baseUrl: base, path: '/api/agent/quote' },
+      { method: 'POST', body: { topic: text.slice(0, 80) }, caps: ['quote'] },
+    );
+    let toolText = '';
+    try {
+      toolText = tool.value?.text ? JSON.parse(tool.value.text) : tool.value;
+    } catch {
+      toolText = tool.value;
+    }
+    LLM_OUTPUT.textContent +=
+      `\n\n[tool] quote → HTTP ${tool.value?.status ?? tool.reason}` +
+      ` verified=${tool.value?.verifiedByTarget?.domain ?? '-'}` +
+      `\n${JSON.stringify(toolText, null, 2)}`;
+  } catch (err) {
+    LLM_OUTPUT.textContent = `LLM/tool error: ${err.message}`;
+  }
+});
+populateLlm();
 
 renderHistory();
 setMode();

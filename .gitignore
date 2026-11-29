@@ -6,6 +6,10 @@ dist-test/
 !examples/showcase-*/vendor/**/
 !examples/showcase-*/vendor/@tls-agent-gate/**/dist/
 !examples/showcase-*/vendor/@tls-agent-gate/**/dist/**
+!examples/showcase-caller/public/vendor/
+!examples/showcase-caller/public/vendor/**/
+!examples/showcase-caller/public/vendor/@tls-agent-gate/**/dist/
+!examples/showcase-caller/public/vendor/@tls-agent-gate/**/dist/**
 *.tsbuildinfo
 *.log
 .DS_Store

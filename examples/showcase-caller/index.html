@@ -37,6 +37,21 @@
  </section>
  <section class="card"><h2>3 · Response (sanitized)</h2><pre id="result">—</pre></section>
  <section class="card"><h2>4 · Trust Inspector</h2><div id="inspector"></div></section>
+    <section class="card"><h2>5 · Optional LLM / BYOK configuration</h2>
+      <p class="muted">Personal API key for agent-side completions. Stored in <code>sessionStorage</code> only.</p>
+      <div class="row">
+        <select id="llm-provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="custom">Custom</option></select>
+        <input type="text" id="llm-model" placeholder="model, e.g. claude-sonnet-5" />
+        <input type="password" id="llm-key" placeholder="API key (sessionStorage only)" />
+      </div>
+      <div class="row">
+        <button id="llm-save">Save</button>
+        <button class="secondary" id="llm-clear">Clear</button>
+        <button id="llm-run">Complete → call tool</button>
+      </div>
+      <input type="text" id="llm-prompt" value="Summarize what an agent tool should do for a user asking: 'find a quote about AI'." />
+      <pre id="llm-output">—</pre>
+    </section>
  <section class="card"><h2>5 · Caller tool-call history (localStorage)</h2><pre id="history">(none)</pre></section>
 </main>
 <div class="modal" id="consent-modal">

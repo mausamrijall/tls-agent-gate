@@ -106,7 +106,7 @@ mkdirSync(join(CALLER_DIR, 'public', '.well-known'), { recursive: true });
 writeFileSync(join(CALLER_DIR, 'public', '.well-known', 'agent-identity.json'), JSON.stringify(await identityDoc(callerDomain, callerKey), null, 2) + '\n');
 writeFileSync(join(CALLER_DIR, 'public', 'agent-manifest.json'), JSON.stringify(dummyManifest(`https://${callerDomain}/agent`, 'Showcase Caller', 'Dummy caller landing for the agent showcase.'), null, 2) + '\n');
 writeFileSync(join(CALLER_DIR, 'public', 'dev-key.json'), JSON.stringify(callerKey.privateKeyJwk, null, 2) + '\n');
-writeFileSync(join(CALLER_DIR, 'public', 'runtime.js'), "export * from '/vendor/@tls-agent-gate/browser/index.js';\n");
+writeFileSync(join(CALLER_DIR, 'public', 'runtime.js'), "export * from './vendor/@tls-agent-gate/browser/index.js';\n");
 writeFileSync(join(CALLER_DIR, 'package.json'), JSON.stringify({ name: 'showcase-caller', version: '0.1.0', private: true, type: 'module', description: 'Vercel static landing (caller) for the tls-agent-gate showcase.', scripts: { start: 'node server.js', build: 'echo static' } }, null, 2) + '\n');
 writeFileSync(join(CALLER_DIR, 'vercel.json'), JSON.stringify({ version: 2, outputDirectory: 'public', cleanUrls: true }, null, 2) + '\n');
 
@@ -186,8 +186,9 @@ writeFileSync(join(CALLER_DIR, 'public', 'index.html'), `<!doctype html>
 writeFileSync(join(CALLER_DIR, 'public', 'app.js'), `
 import {
   AgentRuntime, PromptConsentGate, TrustInspector,
-} from '/vendor/@tls-agent-gate/browser/index.js';
-import { createBoundedAgent } from '/vendor/@tls-agent-gate/sdk/index.js';
+  clearLlmConfig, configureLlm, loadLlmConfig, saveLlmConfig,
+} from './vendor/@tls-agent-gate/browser/index.js';
+import { createBoundedAgent } from './vendor/@tls-agent-gate/sdk/index.js';
 
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'showcase-caller:toolcalls';
@@ -371,9 +372,66 @@ async function runCapability(skipConsent = false) {
 
 $('run').addEventListener('click', () => runCapability());
 
+// ---- Optional LLM / BYOK config (user-supported, sessionStorage only) ----
+const LLM_PROVIDER = $('llm-provider');
+const LLM_MODEL = $('llm-model');
+const LLM_KEY = $('llm-key');
+const LLM_PROMPT = $('llm-prompt');
+const LLM_OUTPUT = $('llm-output');
+
+function populateLlm() {
+  const cfg = loadLlmConfig();
+  if (!cfg) return;
+  LLM_PROVIDER.value = cfg.provider;
+  LLM_MODEL.value = cfg.model;
+  LLM_KEY.value = cfg.apiKey ?? '';
+}
+$('llm-save').addEventListener('click', () => {
+  saveLlmConfig({ provider: LLM_PROVIDER.value, model: LLM_MODEL.value.trim(), apiKey: LLM_KEY.value.trim() });
+  LLM_OUTPUT.textContent = 'Saved to sessionStorage (this tab only).';
+});
+$('llm-clear').addEventListener('click', () => {
+  clearLlmConfig();
+  LLM_KEY.value = '';
+  LLM_OUTPUT.textContent = 'Cleared.';
+});
+$('llm-run').addEventListener('click', async () => {
+  const cfg = loadLlmConfig();
+  if (!cfg || !cfg.apiKey) {
+    LLM_OUTPUT.textContent = 'No API key configured — save one first.';
+    return;
+  }
+  LLM_OUTPUT.textContent = 'completing…';
+  try {
+    const llm = configureLlm(cfg, window.__inspector);
+    const { text } = await llm.complete(LLM_PROMPT.value.trim() || 'Hello');
+    LLM_OUTPUT.textContent = text;
+    // Bridge: use the LLM output as input to a signed tool call.
+    const base = $('provider-url').value.trim().replace(/\/$/, '');
+    const tool = await bounded.callAgent(
+      { baseUrl: base, path: '/api/agent/quote' },
+      { method: 'POST', body: { topic: text.slice(0, 80) }, caps: ['quote'] },
+    );
+    let toolText = '';
+    try {
+      toolText = tool.value?.text ? JSON.parse(tool.value.text) : tool.value;
+    } catch {
+      toolText = tool.value;
+    }
+    LLM_OUTPUT.textContent +=
+      \`\n\n[tool] quote → HTTP \${tool.value?.status ?? tool.reason}\` +
+      \` verified=\${tool.value?.verifiedByTarget?.domain ?? '-'}\` +
+      \`\n\${JSON.stringify(toolText, null, 2)}\`;
+  } catch (err) {
+    LLM_OUTPUT.textContent = \`LLM/tool error: \${err.message}\`;
+  }
+});
+populateLlm();
+
 renderHistory();
 setMode();
 boot();
+
 `);
 
 // --- Provider ----------------------------------------------------------------
@@ -697,7 +755,8 @@ writeFileSync(join(PROVIDER_DIR, 'public', 'consent.html'), `<!doctype html>
 
 // --- Vendor ---------------------------------------------------------------
 for (const dir of [CALLER_DIR, PROVIDER_DIR]) {
-  const vendorRoot = join(dir, 'vendor');
+  // Caller is a static host: vendor inside public/ so it ships with the site.
+  const vendorRoot = dir === CALLER_DIR ? join(dir, 'public', 'vendor') : join(dir, 'vendor');
   rmrf(vendorRoot);
   for (const pkg of PARTNERS) vendorPackage(pkg, vendorRoot);
   if (dir === CALLER_DIR) vendorPackage('browser', vendorRoot);
