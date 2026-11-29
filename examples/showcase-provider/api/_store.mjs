@@ -51,7 +51,7 @@ async function kvCmd(path, body) {
 export async function appendToolCall(entry) {
   if (SB_ENABLED) {
     try {
-      await fetch(`${SB_URL}/rest/v1/toolcalls`, {
+      const res = await fetch(`${SB_URL}/rest/v1/toolcalls`, {
         method: 'POST',
         headers: {
           apikey: SB_KEY,
@@ -71,8 +71,12 @@ export async function appendToolCall(entry) {
           executed: entry.executed,
         }),
       });
-    } catch {
-      /* fall through to local */
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        console.error('[toolcalls] supabase append failed', res.status, txt.slice(0, 160));
+      }
+    } catch (err) {
+      console.error('[toolcalls] supabase append threw', err?.message ?? String(err));
     }
   } else if (KV_ENABLED) {
     await kvCmd('/rpush/toolcalls', JSON.stringify(entry));
