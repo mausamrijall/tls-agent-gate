@@ -135,8 +135,35 @@ async function bootstrap() {
           description: req.action.kind === 'agent-call' ? 'SDK agent cross-site call' : `SDK ${req.action.kind}: ${req.subject}`,
         });
       },
-      onAuditEvent: renderAudits,
+      onAuditEvent: async (e) => {
+        // Reflect in the in-page feed AND persist server-side so tool /
+        // capability executions + denials are logged on the requester.
+        renderAudits();
+        try {
+          await fetch('/debug/audits', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              seq: e.seq,
+              at: e.at,
+              agentId: e.agentId,
+              action: e.action,
+              kind: e.kind,
+              subject: e.subject,
+              policyDecision: e.policyDecision,
+              reason: e.reason ?? null,
+              signatureKid: e.signatureKid ?? null,
+              manifestSha256: e.manifestSha256 ?? null,
+            }),
+          });
+        } catch {
+          // Server-side mirror is best-effort; never block the agent flow.
+        }
+      },
     });
+
+    // Load the server-side log into the panel.
+    refreshServerLog();
 
     renderAudits();
     setStatus('ready — runtime + bounded agent booted');
@@ -193,6 +220,28 @@ document.querySelector('#sdk-denied-origin').addEventListener('click', async () 
   SDK_RESULT.textContent = JSON.stringify({ ok: r.ok, decision: r.decision, reason: r.reason, audit: r.audit && { action: r.audit.action, subject: r.audit.subject, reason: r.audit.reason } }, null, 2);
   renderAudits();
 });
+
+// ---- Requester execution log (server-side mirror) ------------------------
+const SERVER_LOG_EL = document.querySelector('#server-log');
+
+async function refreshServerLog() {
+  try {
+    const res = await fetch('/debug/audits');
+    if (!res.ok) return;
+    const audits = await res.json();
+    if (!Array.isArray(audits)) return;
+    SERVER_LOG_EL.textContent = audits.length
+      ? audits
+          .map((e) => `#${e.seq} ${e.action} kind=${e.kind} subject=${e.subject}${e.reason ? ` reason=${e.reason}` : ''}`)
+          .join('\n')
+      : '(no events logged yet)';
+  } catch {
+    SERVER_LOG_EL.textContent = '(server log unavailable)';
+  }
+}
+
+document.querySelector('#server-log-refresh')?.addEventListener('click', refreshServerLog);
+setInterval(refreshServerLog, 5000);
 
 // ---- Optional LLM / BYOK config UI -------------------------------------
 const LLM_PROVIDER = document.querySelector('#llm-provider');

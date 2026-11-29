@@ -54,6 +54,44 @@ const MIME = {
   '.png': 'image/png',
 };
 
+// ---- Requester-side logging ---------------------------------------------
+// In-memory, capped log of every bounded-agent audit event (tool/capability
+// executions, denials, consent) posted from the browser, plus a basic
+// request log. These are dev observability aids — swap for a real store in
+// production.
+const MAX_AUDITS = 500;
+const MAX_REQUESTS = 500;
+const requesterAudits = [];
+const requestLog = [];
+
+function logRequest(method, pathname, status) {
+  requestLog.push({ at: new Date().toISOString(), method, path: pathname, status });
+  if (requestLog.length > MAX_REQUESTS) requestLog.shift();
+}
+
+function appendAudit(event) {
+  requesterAudits.push(event);
+  if (requesterAudits.length > MAX_AUDITS) requesterAudits.shift();
+  const { seq, action, kind, subject, reason } = event;
+  console.log(`[site-b audit] #${seq} ${action} ${kind}:${subject}${reason ? ` (${reason})` : ''}`);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      try {
+        resolve(raw ? JSON.parse(raw) : null);
+      } catch {
+        resolve(null);
+      }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
 async function ensureSetup() {
   const identityPath = join(PUBLIC_DIR, '.well-known', 'agent-identity.json');
   const manifestPath = join(PUBLIC_DIR, 'agent-manifest.json');
@@ -88,6 +126,7 @@ const server = createServer(async (req, res) => {
   try {
     let body;
     let mime = 'application/octet-stream';
+    let status = 200;
 
     if (pathname === '/dev-key.json') {
       // DEV-ONLY endpoint for the demo. In production the private key must
@@ -95,9 +134,29 @@ const server = createServer(async (req, res) => {
       if (process.env.NODE_ENV === 'production') {
         res.writeHead(403, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'dev-key endpoint disabled in production' }));
+        logRequest(req.method, pathname, 403);
         return;
       }
       body = await readFile(join(PUBLIC_DIR, 'keys', 'agent.key.jwk.json'));
+      mime = 'application/json; charset=utf-8';
+    } else if (pathname === '/debug/audits' && req.method === 'POST') {
+      // Collect bounded-agent audit events from the browser (tool/capability
+      // executions, denials, consent). Fire-and-forget from the client.
+      const event = await readJsonBody(req);
+      if (event && typeof event === 'object' && typeof event.action === 'string') {
+        appendAudit(event);
+        body = Buffer.from(JSON.stringify({ ok: true, seq: event.seq }));
+        mime = 'application/json; charset=utf-8';
+      } else {
+        status = 400;
+        body = Buffer.from(JSON.stringify({ error: 'invalid audit event' }));
+        mime = 'application/json; charset=utf-8';
+      }
+    } else if (pathname === '/debug/audits') {
+      body = Buffer.from(JSON.stringify(requesterAudits, null, 2));
+      mime = 'application/json; charset=utf-8';
+    } else if (pathname === '/debug/logs') {
+      body = Buffer.from(JSON.stringify(requestLog, null, 2));
       mime = 'application/json; charset=utf-8';
     } else {
       for (const [prefix, base] of Object.entries(VENDOR_VIRTUAL)) {
@@ -116,16 +175,19 @@ const server = createServer(async (req, res) => {
       }
     }
 
-    res.writeHead(200, { 'content-type': mime });
+    res.writeHead(status, { 'content-type': mime });
     res.end(body);
+    logRequest(req.method, pathname, status);
   } catch (err) {
     const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : undefined;
     if (code === 'ENOENT') {
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('404 not found');
+      logRequest(req.method, pathname, 404);
     } else {
       res.writeHead(500, { 'content-type': 'text/plain' });
       res.end(`500 error: ${err instanceof Error ? err.message : String(err)}`);
+      logRequest(req.method, pathname, 500);
     }
   }
 });

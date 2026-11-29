@@ -88,6 +88,13 @@
       <pre id="sdk-result">—</pre>
       <h3>Audit trail (immutable, hash-chained)</h3>
       <pre id="sdk-audit" style="max-height:260px">—</pre>
+
+      <h3>Requester execution log (server-side mirror)</h3>
+      <div class="row">
+        <button id="server-log-refresh" style="background:#475569">Refresh</button>
+        <span class="muted">Tool/capability executions + denials are POSTed to <code>/debug/audits</code>; request log at <code>/debug/logs</code>.</span>
+      </div>
+      <pre id="server-log" style="max-height:220px">—</pre>
     </section>
   </main>
 

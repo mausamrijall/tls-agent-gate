@@ -44,7 +44,11 @@ page and call `http://localhost:4173/api/agent/search?q=agents`.
 - `200` response with `X-Verified-Agent: localhost` and the provider's answer,
 - Trust Inspector log with the exact headers exchanged,
 - SDK audit feed showing `allowed`/`executed` for the permitted call and
-  `denied` + reason for the blocked ones.
+  `denied` + reason for the blocked ones,
+- a **Requester execution log** (server-side mirror): every tool/capability
+  execution and denial is POSTed to `/debug/audits` (viewable on the page or
+  via `curl http://localhost:4174/debug/audits`), plus a request log at
+  `/debug/logs`.
 
 ## Deployment
 
